@@ -527,6 +527,35 @@ func TestProviderChoice(t *testing.T) {
 	}
 }
 
+func TestProviderSkipsOtherVersions(t *testing.T) {
+	dbURL, _ := dbServer(t, gzipDB(t, []entry{
+		{name: "app-1-1/desc", body: "%NAME%\napp\n\n%VERSION%\n1-1\n\n%DEPENDS%\napi>=2\nsdk\n"},
+		{name: "app-2-1/desc", body: "%NAME%\napp\n\n%VERSION%\n2-1\n\n%DEPENDS%\napi>=2\n\n%PROVIDES%\napi=2\nsdk\n"},
+		{name: "lib-2-1/desc", body: "%NAME%\nlib\n\n%VERSION%\n2-1\n\n%PROVIDES%\napi=2\n"},
+	}))
+	reg := New(dbURL, core.DefaultClient())
+
+	// app-2-1 can't be installed beside app-1-1, so what it provides
+	// doesn't count: api resolves to lib, and sdk is kept as written.
+	deps, err := reg.FetchDependencies(context.Background(), "app", "1-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []core.Dependency{
+		{Name: "lib", Scope: core.Runtime},
+		{Name: "sdk", Scope: core.Runtime},
+	}
+	if !reflect.DeepEqual(deps, want) {
+		t.Errorf("deps = %+v, want %+v", deps, want)
+	}
+
+	// app-2-1 provides api itself, so it needs nothing else.
+	deps, err = reg.FetchDependencies(context.Background(), "app", "2-1")
+	if err != nil || len(deps) != 0 {
+		t.Errorf("self-provided deps = %+v, %v", deps, err)
+	}
+}
+
 func TestSatisfies(t *testing.T) {
 	tests := []struct {
 		version, requirement string

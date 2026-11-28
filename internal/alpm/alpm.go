@@ -86,11 +86,12 @@ type dbIndex struct {
 	providers map[string][]provision
 }
 
-// provision is one PROVIDES entry: the providing package and the version
-// it provides, empty when the entry names none.
+// provision is one PROVIDES entry: the providing package and its version,
+// and the version provided, empty when the entry names none.
 type provision struct {
-	pkg     string
-	version string
+	pkg        string
+	pkgVersion string
+	version    string
 }
 
 func New(baseURL string, client *core.Client) *Registry {
@@ -206,7 +207,7 @@ func buildProviders(records []record) map[string][]provision {
 			if !ok {
 				version = ""
 			}
-			providers[provided] = append(providers[provided], provision{pkg: rec.name, version: version})
+			providers[provided] = append(providers[provided], provision{pkg: rec.name, pkgVersion: rec.version, version: version})
 		}
 	}
 	for _, provs := range providers {
@@ -215,12 +216,17 @@ func buildProviders(records []record) map[string][]provision {
 	return providers
 }
 
-// provider returns the first package, by name, whose PROVIDES satisfies a
-// dependency on name, as pacman's _alpm_depcmp_provides decides: any
+// provider returns the first package, by name, whose PROVIDES satisfies
+// rec's dependency on name, as pacman's _alpm_depcmp_provides decides: any
 // provision of the name meets an unversioned dependency, but a versioned
-// one needs a provided version that meets its constraint.
-func (idx *dbIndex) provider(name, requirement string) (string, bool) {
+// one needs a provided version that meets its constraint. Other versions
+// of rec's own package are passed over, since installing one would
+// replace rec.
+func (idx *dbIndex) provider(rec record, name, requirement string) (string, bool) {
 	for _, p := range idx.providers[name] {
+		if p.pkg == rec.name && p.pkgVersion != rec.version {
+			continue
+		}
 		if requirement == "" || satisfies(p.version, requirement) {
 			return p.pkg, true
 		}
@@ -682,7 +688,7 @@ func (idx *dbIndex) dependencies(rec record) []core.Dependency {
 			return
 		}
 		if _, ok := idx.packages[depName]; !ok {
-			if provider, ok := idx.provider(depName, requirement); ok {
+			if provider, ok := idx.provider(rec, depName, requirement); ok {
 				depName, requirement = provider, ""
 			}
 		}
