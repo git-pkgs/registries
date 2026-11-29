@@ -671,14 +671,9 @@ func (r *Registry) FetchDependencies(ctx context.Context, name, version string) 
 	return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name, Version: version}
 }
 
-// dependencies lists DEPENDS as runtime and OPTDEPENDS as optional
-// dependencies. A provided name such as libalpm.so is resolved to the
-// package providing a version that meets its constraint; the constraint
-// applies to the provided version, not the package's, so it is dropped. A
-// provided name that nothing in this database satisfies, usually one from
-// another repository, is kept as is.
-// Make, check, conflict, replace and provide relationships are in the
-// version's metadata.
+// dependencies resolves a provided name such as libalpm.so to its provider
+// and drops the constraint, which applies to the provided version, not the
+// package's. A name nothing in this database satisfies is kept as is.
 func (idx *dbIndex) dependencies(rec record) []core.Dependency {
 	deps := make([]core.Dependency, 0, len(rec.depends)+len(rec.optDepends))
 	seen := map[core.Dependency]bool{}
