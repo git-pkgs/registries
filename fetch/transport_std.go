@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/git-pkgs/registries/safehttp"
 	"github.com/rs/dnscache"
 )
 
@@ -127,6 +128,9 @@ func checkProxiedHost(
 ) error {
 	if ip := net.ParseIP(host); ip != nil {
 		return check(host, ip)
+	}
+	if err := safehttp.CheckNumericHost(host); err != nil {
+		return err
 	}
 	addrs, err := lookup(ctx, host)
 	if err != nil {

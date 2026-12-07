@@ -16,7 +16,7 @@
 //     is handed over: it is resolved and every address must pass the
 //     same gate. A name that cannot be resolved locally is passed to
 //     the forward proxy, since some networks resolve public names only
-//     there.
+//     there, unless it ends in a number (see CheckNumericHost).
 //
 //  2. Redirect cap. Go's default ignores chain length and re-trusts
 //     each hop. CheckRedirect caps at 10 and re-validates every
@@ -103,6 +103,42 @@ func CheckIP(ip net.IP, opts Options) error {
 // multiple addresses with the same options.
 func CheckHostIP(host string, ip net.IP, opts Options) error {
 	return NewHostIPChecker(opts).Check(host, ip)
+}
+
+// CheckNumericHost rejects a host that net.ParseIP does not accept but that
+// ends in a number, such as 2852039166, 0xa9fea9fe or 169.254.43518.
+// inet_aton and many forward proxies read these as IPv4 addresses, while
+// the Go resolver fails to look them up, so they cannot be checked by
+// address.
+func CheckNumericHost(host string) error {
+	if net.ParseIP(host) != nil || !endsInNumber(host) {
+		return nil
+	}
+	return fmt.Errorf("safehttp: refusing to connect to %s (numeric host)", host)
+}
+
+// endsInNumber reports whether the last label of host, ignoring one
+// trailing dot, is decimal digits or 0x followed by hex digits, following
+// the WHATWG URL "ends in a number" rule.
+func endsInNumber(host string) bool {
+	host = strings.TrimSuffix(host, ".")
+	last := host[strings.LastIndexByte(host, '.')+1:]
+	if last == "" {
+		return false
+	}
+	digits, isDigit := last, func(c byte) bool { return '0' <= c && c <= '9' }
+	if len(last) >= 2 && last[0] == '0' && (last[1] == 'x' || last[1] == 'X') {
+		digits = last[2:]
+		isDigit = func(c byte) bool {
+			return '0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F'
+		}
+	}
+	for i := 0; i < len(digits); i++ {
+		if !isDigit(digits[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 // HostIPChecker checks resolved IP addresses against a normalized host

@@ -77,6 +77,9 @@ func (g *ipGate) checkProxied(ctx context.Context, host string) error {
 	if ip := net.ParseIP(host); ip != nil {
 		return g.checkHost(host, ip)
 	}
+	if err := CheckNumericHost(host); err != nil {
+		return err
+	}
 	addrs, err := lookupIPAddr(ctx, host)
 	if err != nil {
 		return nil //nolint:nilerr // the forward proxy resolves names this host cannot
