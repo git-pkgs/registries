@@ -96,15 +96,9 @@ func (f *Fetcher) initHTTPClient() {
 	}
 }
 
-// guardProxy wraps proxy so that a request sent through a forward proxy is
-// held to the same address rules as a direct one. DialContext only sees the
-// address it connects to, which for a proxied request is the forward proxy,
-// so without this the forward proxy would connect to any destination.
-//
-// The destination is resolved here and every address must pass check. A
-// host that cannot be resolved locally is passed on, since networks that
-// route all traffic through a forward proxy often resolve public names only
-// there. Requests that are not proxied are left to the DialContext check.
+// guardProxy checks the destination of a proxied request, since DialContext
+// only sees the forward proxy's address. A host that cannot be resolved
+// locally is passed on: some networks resolve public names only at the proxy.
 func guardProxy(
 	proxy func(*http.Request) (*url.URL, error),
 	check func(host string, ip net.IP) error,

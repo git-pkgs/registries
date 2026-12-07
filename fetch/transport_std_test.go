@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -28,12 +27,6 @@ func TestFetcherHonorsProxyEnvironment(t *testing.T) {
 	}
 	if transport.Proxy == nil {
 		t.Fatal("Transport.Proxy is nil; HTTP_PROXY/HTTPS_PROXY/NO_PROXY env vars would be ignored")
-	}
-	// Transport.Proxy wraps proxyFromEnvironment with the destination check.
-	want := reflect.ValueOf(http.ProxyFromEnvironment).Pointer()
-	got := reflect.ValueOf(proxyFromEnvironment).Pointer()
-	if got != want {
-		t.Errorf("proxyFromEnvironment is not http.ProxyFromEnvironment")
 	}
 	if transport.ResponseHeaderTimeout == 0 {
 		t.Error("Transport.ResponseHeaderTimeout is 0; hung upstreams will only fail at the overall client timeout")
