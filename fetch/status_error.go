@@ -2,8 +2,7 @@ package fetch
 
 import "fmt"
 
-// StatusError reports an upstream response whose status the fetcher does not
-// handle itself: not a 404, not rate limiting and not a server error.
+// StatusError carries an upstream response status, including a 501 on HEAD.
 type StatusError struct {
 	Code int
 	// Body is what the upstream sent with the status, truncated to

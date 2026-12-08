@@ -194,6 +194,30 @@ func TestHead(t *testing.T) {
 	}
 }
 
+func TestHeadWithHeaders(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodHead || r.Header.Get("Authorization") != "Bearer configured" ||
+			!reflect.DeepEqual(r.Header.Values("Accept"), []string{"application/gzip", "application/octet-stream"}) {
+			t.Errorf("upstream %s headers = %v", r.Method, r.Header)
+		}
+		w.Header().Set("Content-Length", "123")
+		w.Header().Set("Content-Type", "application/gzip")
+	}))
+	defer server.Close()
+	f := NewFetcher(WithHTTPClient(server.Client()), WithAuthFunc(func(string) (string, string) {
+		return "Authorization", "Bearer configured"
+	}))
+	defer func() { _ = f.Close() }()
+	headers := http.Header{"Authorization": {"Bearer caller"}, "Accept": {"application/gzip", "application/octet-stream"}}
+	size, typ, err := NewCircuitBreakerFetcher(f).HeadWithHeaders(t.Context(), server.URL, headers)
+	if err != nil || size != 123 || typ != "application/gzip" {
+		t.Fatalf("HEAD = %d, %q, %v", size, typ, err)
+	}
+	if headers.Get("Authorization") != "Bearer caller" {
+		t.Fatal("caller headers changed")
+	}
+}
+
 func TestHeadNotFound(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)

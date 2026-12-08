@@ -227,12 +227,7 @@ func (f *Fetcher) doFetch(ctx context.Context, url string, headers http.Header, 
 		}
 	}
 
-	// Add authentication header if configured (overrides caller headers)
-	if f.authFn != nil {
-		if name, value := f.authFn(url); name != "" && value != "" {
-			req.Header.Set(name, value)
-		}
-	}
+	f.setAuthHeader(req, url)
 
 	startedAt := time.Now()
 	resp, err := f.client.Do(req)
@@ -298,21 +293,36 @@ func (f *Fetcher) doFetch(ctx context.Context, url string, headers http.Header, 
 	}
 }
 
-// Head checks if an artifact exists and returns its metadata without downloading.
-func (f *Fetcher) Head(ctx context.Context, url string) (size int64, contentType string, err error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodHead, url, nil)
-	if err != nil {
-		return 0, "", fmt.Errorf("creating request: %w", err)
-	}
-
-	req.Header.Set("User-Agent", f.userAgent)
-
-	// Add authentication header if configured
+func (f *Fetcher) setAuthHeader(req *http.Request, url string) {
 	if f.authFn != nil {
 		if name, value := f.authFn(url); name != "" && value != "" {
 			req.Header.Set(name, value)
 		}
 	}
+}
+
+// Head checks if an artifact exists and returns its metadata without downloading.
+func (f *Fetcher) Head(ctx context.Context, url string) (size int64, contentType string, err error) {
+	return f.HeadWithHeaders(ctx, url, nil)
+}
+
+// HeadWithHeaders probes an artifact with the caller's request headers.
+// Configured authentication takes precedence over a caller's credentials.
+func (f *Fetcher) HeadWithHeaders(ctx context.Context, url string, headers http.Header) (size int64, contentType string, err error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, url, nil)
+	if err != nil {
+		return 0, "", fmt.Errorf("creating request: %w", err)
+	}
+
+	for name, values := range headers {
+		for _, value := range values {
+			req.Header.Add(name, value)
+		}
+	}
+	if req.Header.Get("User-Agent") == "" {
+		req.Header.Set("User-Agent", f.userAgent)
+	}
+	f.setAuthHeader(req, url)
 
 	resp, err := f.client.Do(req)
 	if err != nil {
@@ -325,6 +335,9 @@ func (f *Fetcher) Head(ctx context.Context, url string) (size int64, contentType
 	}
 	if resp.StatusCode == http.StatusTooManyRequests {
 		return 0, "", ErrRateLimited
+	}
+	if resp.StatusCode == http.StatusNotImplemented {
+		return 0, "", fmt.Errorf("%w: %w", ErrUpstreamDown, &StatusError{Code: resp.StatusCode, ContentType: resp.Header.Get("Content-Type")})
 	}
 	if resp.StatusCode >= serverErrThreshold {
 		return 0, "", ErrUpstreamDown
