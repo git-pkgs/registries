@@ -223,8 +223,9 @@ func (f *Fetcher) doFetch(ctx context.Context, url string, headers http.Header, 
 
 	// Add caller-provided headers
 	for key, values := range headers {
+		req.Header.Del(key)
 		for _, v := range values {
-			req.Header.Set(key, v)
+			req.Header.Add(key, v)
 		}
 	}
 

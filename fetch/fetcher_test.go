@@ -341,6 +341,28 @@ func TestFetchWithHeaders(t *testing.T) {
 	}
 }
 
+func TestFetchWithHeadersSendsEveryValue(t *testing.T) {
+	var accept []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		accept = r.Header.Values("Accept")
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer server.Close()
+
+	f := NewFetcher(WithHTTPClient(server.Client()))
+	defer func() { _ = f.Close() }()
+	want := []string{"application/gzip", "application/octet-stream"}
+	artifact, err := f.FetchWithHeaders(t.Context(), server.URL+"/test.tgz", http.Header{"Accept": want})
+	if err != nil {
+		t.Fatalf("FetchWithHeaders failed: %v", err)
+	}
+	defer func() { _ = artifact.Body.Close() }()
+
+	if !reflect.DeepEqual(accept, want) {
+		t.Errorf("Accept = %q, want %q", accept, want)
+	}
+}
+
 func TestFetchWithHeadersNil(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("ok"))
