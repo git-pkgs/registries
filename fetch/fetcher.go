@@ -45,6 +45,7 @@ type FetcherInterface interface {
 	Fetch(ctx context.Context, url string) (*Artifact, error)
 	FetchWithHeaders(ctx context.Context, url string, headers http.Header) (*Artifact, error)
 	Head(ctx context.Context, url string) (size int64, contentType string, err error)
+	HeadWithHeaders(ctx context.Context, url string, headers http.Header) (size int64, contentType string, err error)
 }
 
 // Fetcher downloads artifacts from upstream registries.
