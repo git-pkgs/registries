@@ -173,12 +173,17 @@ func (cbf *CircuitBreakerFetcher) FetchObservedWithHeaders(ctx context.Context, 
 
 // Head wraps the underlying fetcher's Head with circuit breaker logic.
 func (cbf *CircuitBreakerFetcher) Head(ctx context.Context, headURL string) (size int64, contentType string, err error) {
+	return cbf.HeadWithHeaders(ctx, headURL, nil)
+}
+
+// HeadWithHeaders runs a header-bearing probe through the registry's circuit breaker.
+func (cbf *CircuitBreakerFetcher) HeadWithHeaders(ctx context.Context, headURL string, headers http.Header) (size int64, contentType string, err error) {
 	registry := extractRegistry(headURL)
 	breaker := cbf.getBreaker(registry)
 
 	var headErr error
 	err = breaker.Call(func() error {
-		size, contentType, headErr = cbf.fetcher.Head(ctx, headURL)
+		size, contentType, headErr = cbf.fetcher.HeadWithHeaders(ctx, headURL, headers)
 		if countsAgainstBreaker(headErr) {
 			return headErr
 		}

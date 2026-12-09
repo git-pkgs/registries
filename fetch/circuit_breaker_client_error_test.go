@@ -187,6 +187,30 @@ func TestCircuitBreakerServerErrorsStillTrip(t *testing.T) {
 	}
 }
 
+func TestHeadNotImplementedPreservesStatusAndAllowsGet(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodHead {
+			w.WriteHeader(http.StatusNotImplemented)
+		}
+	}))
+	defer server.Close()
+	f := NewFetcher(WithHTTPClient(server.Client()))
+	defer func() { _ = f.Close() }()
+	breaker := NewCircuitBreakerFetcher(f)
+	for range cbThreshold + 1 {
+		_, _, err := breaker.Head(t.Context(), server.URL)
+		var status *StatusError
+		if !errors.As(err, &status) || status.Code != http.StatusNotImplemented || !errors.Is(err, ErrUpstreamDown) {
+			t.Fatalf("HEAD error = %v, want status 501 wrapping ErrUpstreamDown", err)
+		}
+	}
+	artifact, err := breaker.Fetch(t.Context(), server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = artifact.Body.Close()
+}
+
 // Head reports the statuses that mean "cannot answer" with the same sentinels
 // as Fetch, so a rate limit or a server error still counts against the breaker.
 func TestCircuitBreakerHeadUnavailableStillTrips(t *testing.T) {

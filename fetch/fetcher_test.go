@@ -194,6 +194,30 @@ func TestHead(t *testing.T) {
 	}
 }
 
+func TestHeadWithHeaders(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodHead || r.Header.Get("Authorization") != "Bearer configured" ||
+			!reflect.DeepEqual(r.Header.Values("Accept"), []string{"application/gzip", "application/octet-stream"}) {
+			t.Errorf("upstream %s headers = %v", r.Method, r.Header)
+		}
+		w.Header().Set("Content-Length", "123")
+		w.Header().Set("Content-Type", "application/gzip")
+	}))
+	defer server.Close()
+	f := NewFetcher(WithHTTPClient(server.Client()), WithAuthFunc(func(string) (string, string) {
+		return "Authorization", "Bearer configured"
+	}))
+	defer func() { _ = f.Close() }()
+	headers := http.Header{"Authorization": {"Bearer caller"}, "Accept": {"application/gzip", "application/octet-stream"}}
+	size, typ, err := NewCircuitBreakerFetcher(f).HeadWithHeaders(t.Context(), server.URL, headers)
+	if err != nil || size != 123 || typ != "application/gzip" {
+		t.Fatalf("HEAD = %d, %q, %v", size, typ, err)
+	}
+	if headers.Get("Authorization") != "Bearer caller" {
+		t.Fatal("caller headers changed")
+	}
+}
+
 func TestHeadNotFound(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
@@ -314,6 +338,28 @@ func TestFetchWithHeaders(t *testing.T) {
 	}
 	if receivedCustom != "custom-value" {
 		t.Errorf("X-Custom = %q, want %q", receivedCustom, "custom-value")
+	}
+}
+
+func TestFetchWithHeadersSendsEveryValue(t *testing.T) {
+	var accept []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		accept = r.Header.Values("Accept")
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer server.Close()
+
+	f := NewFetcher(WithHTTPClient(server.Client()))
+	defer func() { _ = f.Close() }()
+	want := []string{"application/gzip", "application/octet-stream"}
+	artifact, err := f.FetchWithHeaders(t.Context(), server.URL+"/test.tgz", http.Header{"Accept": want})
+	if err != nil {
+		t.Fatalf("FetchWithHeaders failed: %v", err)
+	}
+	defer func() { _ = artifact.Body.Close() }()
+
+	if !reflect.DeepEqual(accept, want) {
+		t.Errorf("Accept = %q, want %q", accept, want)
 	}
 }
 
