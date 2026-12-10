@@ -9,9 +9,11 @@ import (
 	"net/http"
 	"net/url"
 	"time"
+	"unicode/utf8"
 
 	"github.com/git-pkgs/registries/safehttp"
 	"github.com/rs/dnscache"
+	"golang.org/x/net/idna"
 )
 
 const (
@@ -126,6 +128,10 @@ func checkProxiedHost(
 	check func(host string, ip net.IP) error,
 	lookup func(ctx context.Context, host string) ([]string, error),
 ) error {
+	host, err := asciiHost(host)
+	if err != nil {
+		return err
+	}
 	if ip := net.ParseIP(host); ip != nil {
 		return check(host, ip)
 	}
@@ -144,4 +150,20 @@ func checkProxiedHost(
 		}
 	}
 	return nil
+}
+
+// asciiHost maps host with the IDNA profile net/http uses for the request
+// it sends to the forward proxy, so the checks see the host the forward
+// proxy receives. ASCII hosts are left alone, as net/http does.
+func asciiHost(host string) (string, error) {
+	for i := 0; i < len(host); i++ {
+		if host[i] >= utf8.RuneSelf {
+			mapped, err := idna.Lookup.ToASCII(host)
+			if err != nil {
+				return "", fmt.Errorf("refusing to connect to %q: %w", host, err)
+			}
+			return mapped, nil
+		}
+	}
+	return host, nil
 }

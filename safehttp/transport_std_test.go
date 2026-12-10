@@ -71,11 +71,15 @@ func TestClient_ForwardProxyChecksDestination(t *testing.T) {
 		{"http://0251.0376.0251.0376/", true},
 		{"http://169.254.43518/", true},
 		{"http://2852039166./", true},
+		{"https://１６９.２５４.１６９.２５４/", true},
+		{"http://169。254。169。254/", true},
+		{"http://２８５２０３９１６６/", true},
 		{"http://allowed.example.test/", false},
 		{"http://10.9.9.9/", false},
 		{"http://203.0.113.10/", false},
 		{"http://public.example.test/", false},
 		{"http://unresolvable.example.test/", false},
+		{"http://bücher.example.test/", false},
 	} {
 		before := received.Load()
 		resp, err := c.Get(tt.url)

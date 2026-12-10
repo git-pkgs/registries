@@ -8,6 +8,9 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"unicode/utf8"
+
+	"golang.org/x/net/idna"
 )
 
 // lookupIPAddr resolves the destination of a request sent through a forward
@@ -74,6 +77,10 @@ func guardProxy(proxy func(*http.Request) (*url.URL, error), gate *ipGate) func(
 }
 
 func (g *ipGate) checkProxied(ctx context.Context, host string) error {
+	host, err := asciiHost(host)
+	if err != nil {
+		return err
+	}
 	if ip := net.ParseIP(host); ip != nil {
 		return g.checkHost(host, ip)
 	}
@@ -90,4 +97,20 @@ func (g *ipGate) checkProxied(ctx context.Context, host string) error {
 		}
 	}
 	return nil
+}
+
+// asciiHost maps host with the IDNA profile net/http uses for the request
+// it sends to the forward proxy, so the checks see the host the forward
+// proxy receives. ASCII hosts are left alone, as net/http does.
+func asciiHost(host string) (string, error) {
+	for i := 0; i < len(host); i++ {
+		if host[i] >= utf8.RuneSelf {
+			mapped, err := idna.Lookup.ToASCII(host)
+			if err != nil {
+				return "", fmt.Errorf("safehttp: refusing to connect to %q: %w", host, err)
+			}
+			return mapped, nil
+		}
+	}
+	return host, nil
 }
