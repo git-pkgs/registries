@@ -23,3 +23,9 @@ type unsupportedTransport struct{}
 func (unsupportedTransport) RoundTrip(*http.Request) (*http.Response, error) {
 	return nil, fmt.Errorf("safehttp: TinyGo cannot enforce the address policy: %w", errors.ErrUnsupported)
 }
+
+// asciiHost leaves host as is: TinyGo transports do not dial through the
+// address policy, so there is no request host to match.
+func asciiHost(host string) (string, error) {
+	return host, nil
+}

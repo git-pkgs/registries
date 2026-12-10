@@ -307,7 +307,11 @@ func normalizeHost(host string) string {
 	} else if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
 		host = host[1 : len(host)-1]
 	}
-	return strings.ToLower(strings.TrimSuffix(host, "."))
+	host = strings.TrimSuffix(host, ".")
+	if mapped, err := asciiHost(host); err == nil {
+		host = mapped
+	}
+	return strings.ToLower(host)
 }
 
 func blockedErr(ip net.IP, kind string) error {
