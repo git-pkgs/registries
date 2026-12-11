@@ -111,6 +111,43 @@ func TestCheckIP_Exported(t *testing.T) {
 	}
 }
 
+func TestCheckNumericHost(t *testing.T) {
+	for _, host := range []string{
+		"2852039166",
+		"2852039166.",
+		"0xa9fea9fe",
+		"0XA9FEA9FE",
+		"0x",
+		"0251.0376.0251.0376",
+		"0xa9.0xfe.0xa9.0xfe",
+		"169.254.43518",
+		"169.254.169.254.",
+		"example.com.123",
+	} {
+		if err := CheckNumericHost(host); err == nil || !strings.Contains(err.Error(), "numeric host") {
+			t.Errorf("CheckNumericHost(%q) = %v, want a numeric host error", host, err)
+		}
+	}
+	for _, host := range []string{
+		"",
+		".",
+		"169.254.169.254",
+		"::1",
+		"2001:db8::1",
+		"example.com",
+		"example.com.",
+		"1password.com",
+		"123.example",
+		"example.123abc",
+		"example.0xg1",
+		"example..",
+	} {
+		if err := CheckNumericHost(host); err != nil {
+			t.Errorf("CheckNumericHost(%q) = %v, want nil", host, err)
+		}
+	}
+}
+
 func TestCheckHostIP_AllowPrivateHosts(t *testing.T) {
 	opts := Options{AllowPrivateHosts: []string{
 		" Registry.Internal.svc ",

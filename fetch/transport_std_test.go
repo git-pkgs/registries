@@ -128,8 +128,17 @@ func TestGuardProxyChecksResolvedDestination(t *testing.T) {
 		{"http://metadata.example.test/", "link-local"},
 		{"http://mixed.example.test/", "link-local"},
 		{"http://169.254.169.254/", "link-local"},
+		{"http://2852039166/", "numeric host"},
+		{"http://0xa9fea9fe/", "numeric host"},
+		{"http://0251.0376.0251.0376/", "numeric host"},
+		{"http://169.254.43518/", "numeric host"},
+		{"https://１６９.２５４.１６９.２５４/", "link-local"},
+		{"http://169。254。169。254/", "link-local"},
+		{"http://２８５２０３９１６６/", "numeric host"},
+		{"http://a\u0080b.example/", "idna"},
 		{"http://public.example.test/", ""},
 		{"http://unresolvable.example.test/", ""},
+		{"http://bücher.example.test/", ""},
 	} {
 		req := httptest.NewRequest(http.MethodGet, tt.url, nil)
 		proxyURL, err := guarded(req)

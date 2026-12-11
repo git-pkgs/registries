@@ -44,16 +44,18 @@ func routeThroughTestProxy(t *testing.T, hosts map[string]string) (*http.Client,
 
 func TestClient_ForwardProxyChecksDestination(t *testing.T) {
 	base, received := routeThroughTestProxy(t, map[string]string{
-		"metadata.example.test": "169.254.169.254",
-		"intranet.example.test": "10.1.2.3",
-		"allowed.example.test":  "10.1.2.4",
-		"public.example.test":   "203.0.113.10",
+		"metadata.example.test":      "169.254.169.254",
+		"intranet.example.test":      "10.1.2.3",
+		"allowed.example.test":       "10.1.2.4",
+		"public.example.test":        "203.0.113.10",
+		"xn--bcher-kva.example.test": "10.1.2.5",
+		"xn--strae-oqa.example.test": "10.1.2.6",
 	})
 	// The forward proxy listens on loopback, so the client has to be allowed
 	// to dial it.
 	c := New(base, Options{
 		AllowLoopback:     true,
-		AllowPrivateHosts: []string{"allowed.example.test", "10.9.9.9"},
+		AllowPrivateHosts: []string{"allowed.example.test", "10.9.9.9", "Bücher.example.test"},
 	})
 
 	for _, tt := range []struct {
@@ -66,11 +68,22 @@ func TestClient_ForwardProxyChecksDestination(t *testing.T) {
 		{"http://metadata.example.test/", true},
 		{"http://10.1.2.3/", true},
 		{"http://intranet.example.test/", true},
+		{"http://2852039166/", true},
+		{"http://0xa9fea9fe/", true},
+		{"http://0251.0376.0251.0376/", true},
+		{"http://169.254.43518/", true},
+		{"http://2852039166./", true},
+		{"https://１６９.２５４.１６９.２５４/", true},
+		{"http://169。254。169。254/", true},
+		{"http://２８５２０３９１６６/", true},
 		{"http://allowed.example.test/", false},
 		{"http://10.9.9.9/", false},
 		{"http://203.0.113.10/", false},
 		{"http://public.example.test/", false},
 		{"http://unresolvable.example.test/", false},
+		{"http://bücher.example.test/", false},
+		{"http://straße.example.test/", true},
+		{"http://unresolvable-ü.example.test/", false},
 	} {
 		before := received.Load()
 		resp, err := c.Get(tt.url)
@@ -114,5 +127,23 @@ func TestGuardProxyKeepsDirectRequests(t *testing.T) {
 	direct := guardProxy(func(*http.Request) (*url.URL, error) { return nil, nil }, gate)
 	if proxyURL, err := direct(req); proxyURL != nil || err != nil {
 		t.Errorf("direct request: proxy = %v, err = %v; want nil, nil so the dial gate checks it", proxyURL, err)
+	}
+}
+
+func TestCheckHostIP_AllowPrivateHostsMapsIDN(t *testing.T) {
+	private := net.ParseIP("10.0.0.1")
+	for _, tt := range []struct {
+		allow, host string
+	}{
+		{"Bücher.example.test", "xn--bcher-kva.example.test"},
+		{"xn--bcher-kva.example.test", "bücher.example.test"},
+		{"bücher.example.test.", "BÜCHER.example.test"},
+	} {
+		if err := CheckHostIP(tt.host, private, Options{AllowPrivateHosts: []string{tt.allow}}); err != nil {
+			t.Errorf("allow %q, host %q: %v; want allowed", tt.allow, tt.host, err)
+		}
+	}
+	if err := CheckHostIP("xn--strae-oqa.example.test", private, Options{AllowPrivateHosts: []string{"bücher.example.test"}}); err == nil {
+		t.Error("an unlisted IDN host was allowed a private address")
 	}
 }
