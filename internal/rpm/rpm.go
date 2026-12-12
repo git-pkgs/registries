@@ -25,6 +25,7 @@ import (
 	"github.com/git-pkgs/purl"
 	"github.com/git-pkgs/registries/internal/core"
 	"github.com/git-pkgs/registries/internal/xzlimit"
+	"github.com/git-pkgs/registries/repoindex"
 	"github.com/git-pkgs/vers"
 	"github.com/klauspost/compress/zstd"
 )
@@ -203,37 +204,23 @@ type primaryData struct {
 }
 
 func parseRepomd(data []byte) (*primaryData, error) {
-	var repomd struct {
-		Data []struct {
-			Type     string `xml:"type,attr"`
-			Checksum struct {
-				Type  string `xml:"type,attr"`
-				Value string `xml:",chardata"`
-			} `xml:"checksum"`
-			Location struct {
-				Href string `xml:"href,attr"`
-			} `xml:"location"`
-			Size int64 `xml:"size"`
-		} `xml:"data"`
+	repomd, err := repoindex.ParseRepomd(data)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrMalformedMetadata, err)
 	}
-	if err := xml.Unmarshal(data, &repomd); err != nil {
-		return nil, fmt.Errorf("%w: repomd.xml: %w", ErrMalformedMetadata, err)
+	d, ok := repomd.ByType("primary")
+	if !ok {
+		return nil, fmt.Errorf("%w: repomd.xml lists no primary metadata", ErrMalformedMetadata)
 	}
-	for _, d := range repomd.Data {
-		if d.Type != "primary" {
-			continue
-		}
-		if !safeHref(d.Location.Href) {
-			return nil, fmt.Errorf("%w: repomd.xml: primary location %q", ErrMalformedMetadata, d.Location.Href)
-		}
-		return &primaryData{
-			href:         d.Location.Href,
-			checksumType: strings.ToLower(strings.TrimSpace(d.Checksum.Type)),
-			checksum:     strings.ToLower(strings.TrimSpace(d.Checksum.Value)),
-			size:         d.Size,
-		}, nil
+	if !safeHref(d.Href) {
+		return nil, fmt.Errorf("%w: repomd.xml: primary location %q", ErrMalformedMetadata, d.Href)
 	}
-	return nil, fmt.Errorf("%w: repomd.xml lists no primary metadata", ErrMalformedMetadata)
+	return &primaryData{
+		href:         d.Href,
+		checksumType: d.ChecksumType,
+		checksum:     d.Checksum,
+		size:         d.Size,
+	}, nil
 }
 
 func newHash(checksumType string) (hash.Hash, bool) {

@@ -263,7 +263,12 @@ func bigEndian(data []byte, offset, size int) (header, length int, err error) {
 // signedRelease parses a signed Release text. One without SHA256 entries
 // would leave its indexes unchecked, which a keyring is set to prevent.
 func signedRelease(releaseURL string, text []byte) (*release, error) {
-	rel, err := parseReleaseText(text)
+	// The text is already verified: a clearsigned message inside it would
+	// be read without its own signature.
+	if bytes.HasPrefix(text, []byte("-----BEGIN PGP SIGNED MESSAGE-----")) {
+		return nil, fmt.Errorf("%w: %s holds a nested clearsigned message", ErrMalformedIndex, releaseURL)
+	}
+	rel, err := parseRelease(text)
 	if err != nil {
 		return nil, err
 	}
