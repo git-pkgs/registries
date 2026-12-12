@@ -21,8 +21,6 @@ type DebianRelease struct {
 	// SHA256 lists the entries of the SHA256 section in file order, one per
 	// path. Paths are relative to dists/<suite>/.
 	SHA256 []DebianFile
-
-	index map[string]int
 }
 
 // DebianFile is one entry of a Release file's SHA256 section.
@@ -34,12 +32,6 @@ type DebianFile struct {
 
 // File returns the SHA256 entry for path, relative to dists/<suite>/.
 func (r *DebianRelease) File(path string) (DebianFile, bool) {
-	if r.index != nil {
-		if i, ok := r.index[path]; ok {
-			return r.SHA256[i], true
-		}
-		return DebianFile{}, false
-	}
 	for _, f := range r.SHA256 {
 		if f.Path == path {
 			return f, true
@@ -56,7 +48,10 @@ func ParseDebianRelease(data []byte) (*DebianRelease, error) {
 	if err != nil {
 		return nil, err
 	}
-	rel := &DebianRelease{index: map[string]int{}}
+	rel := &DebianRelease{}
+	// index maps a path to its entry in rel.SHA256, so a path listed twice
+	// keeps its last entry.
+	index := map[string]int{}
 	scanner := bufio.NewScanner(bytes.NewReader(text))
 	scanner.Buffer(nil, maxReleaseLine)
 	field := ""
@@ -73,11 +68,11 @@ func ParseDebianRelease(data []byte) (*DebianRelease, error) {
 			if err != nil {
 				return nil, err
 			}
-			if i, ok := rel.index[file.Path]; ok {
+			if i, ok := index[file.Path]; ok {
 				rel.SHA256[i] = file
 				continue
 			}
-			rel.index[file.Path] = len(rel.SHA256)
+			index[file.Path] = len(rel.SHA256)
 			rel.SHA256 = append(rel.SHA256, file)
 			continue
 		}

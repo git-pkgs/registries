@@ -81,6 +81,26 @@ func TestParseDebianReleaseDuplicatePath(t *testing.T) {
 	}
 }
 
+// File reads the SHA256 slice as it is now, so a caller may trim or
+// reorder it after parsing.
+func TestDebianReleaseFileAfterSliceChange(t *testing.T) {
+	rel, err := ParseDebianRelease([]byte("SHA256:\n aaaa 1 main/a\n bbbb 2 main/b\n cccc 3 main/c\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel.SHA256 = rel.SHA256[1:]
+	if f, ok := rel.File("main/c"); !ok || f.SHA256 != "cccc" {
+		t.Errorf("after trimming: File(main/c) = %+v, %v", f, ok)
+	}
+	if f, ok := rel.File("main/a"); ok {
+		t.Errorf("after trimming: File(main/a) = %+v, want none", f)
+	}
+	rel.SHA256[0], rel.SHA256[1] = rel.SHA256[1], rel.SHA256[0]
+	if f, ok := rel.File("main/b"); !ok || f.SHA256 != "bbbb" {
+		t.Errorf("after reordering: File(main/b) = %+v, %v", f, ok)
+	}
+}
+
 // File works on a DebianRelease built by the caller too.
 func TestDebianReleaseFileWithoutIndex(t *testing.T) {
 	rel := &DebianRelease{SHA256: []DebianFile{{Path: "main/binary-amd64/Packages", SHA256: "abcd", Size: 1}}}
