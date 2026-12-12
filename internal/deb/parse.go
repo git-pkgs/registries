@@ -2,11 +2,12 @@ package deb
 
 import (
 	"bufio"
-	"bytes"
 	"fmt"
 	"io"
 	"strconv"
 	"strings"
+
+	"github.com/git-pkgs/registries/repoindex"
 )
 
 // maxLineSize bounds one index line. bookworm main has a 75,649-byte
@@ -164,80 +165,20 @@ type release struct {
 // parseRelease reads a Release file, or an InRelease file, whose
 // clearsigned text is read without checking the signature.
 func parseRelease(data []byte) (*release, error) {
-	text, err := clearsignedText(data)
+	doc, err := repoindex.ParseDebianRelease(data)
 	if err != nil {
-		return nil, err
-	}
-	return parseReleaseText(text)
-}
-
-// parseReleaseText reads the text of a Release file.
-func parseReleaseText(text []byte) (*release, error) {
-	rel := &release{files: map[string]fileSum{}}
-	scanner := bufio.NewScanner(bytes.NewReader(text))
-	scanner.Buffer(nil, maxLineSize)
-	field := ""
-	for scanner.Scan() {
-		line := scanner.Text()
-		if line == "" {
-			continue
-		}
-		if line[0] == ' ' || line[0] == '\t' {
-			if field != "sha256" {
-				continue
-			}
-			parts := strings.Fields(line)
-			if len(parts) != 3 {
-				return nil, fmt.Errorf("%w: Release SHA256 entry %q", ErrMalformedIndex, line)
-			}
-			size, err := strconv.ParseInt(parts[1], 10, 64)
-			if err != nil {
-				return nil, fmt.Errorf("%w: Release SHA256 entry %q", ErrMalformedIndex, line)
-			}
-			rel.files[parts[2]] = fileSum{sha256: strings.ToLower(parts[0]), size: size}
-			continue
-		}
-		key, value, _ := strings.Cut(line, ":")
-		field = strings.ToLower(key)
-		switch field {
-		case "codename":
-			rel.codename = strings.TrimSpace(value)
-		case "suite":
-			rel.suite = strings.TrimSpace(value)
-		case "valid-until":
-			rel.validUntil = strings.TrimSpace(value)
-		}
-	}
-	if err := scanner.Err(); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrMalformedIndex, err)
 	}
+	rel := &release{
+		codename:   doc.Codename,
+		suite:      doc.Suite,
+		validUntil: doc.ValidUntil,
+		files:      make(map[string]fileSum, len(doc.SHA256)),
+	}
+	for _, f := range doc.SHA256 {
+		rel.files[f.Path] = fileSum{sha256: f.SHA256, size: f.Size}
+	}
 	return rel, nil
-}
-
-// clearsignedText returns the signed text of an OpenPGP clearsigned
-// message, with dash escapes removed, or data unchanged if it is not one.
-// A clearsigned message without its header separator or its signature is
-// an error rather than an empty Release, which would check nothing.
-func clearsignedText(data []byte) ([]byte, error) {
-	const begin, sig = "-----BEGIN PGP SIGNED MESSAGE-----", "-----BEGIN PGP SIGNATURE-----"
-	if !bytes.HasPrefix(data, []byte(begin)) {
-		return data, nil
-	}
-	data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
-	// Armor headers such as Hash: end at the first blank line.
-	_, body, ok := bytes.Cut(data, []byte("\n\n"))
-	if !ok {
-		return nil, fmt.Errorf("%w: clearsigned Release has no header separator", ErrMalformedIndex)
-	}
-	end := bytes.Index(body, []byte("\n"+sig))
-	if end < 0 {
-		return nil, fmt.Errorf("%w: clearsigned Release has no signature", ErrMalformedIndex)
-	}
-	lines := bytes.SplitAfter(body[:end+1], []byte("\n"))
-	for i, line := range lines {
-		lines[i] = bytes.TrimPrefix(line, []byte("- "))
-	}
-	return bytes.Join(lines, nil), nil
 }
 
 // distro is the codename a suite's packages are recorded under:

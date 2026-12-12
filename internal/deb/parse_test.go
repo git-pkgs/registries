@@ -119,6 +119,21 @@ func TestParseReleaseMalformedEntry(t *testing.T) {
 	}
 }
 
+// Verified InRelease text holding another clearsigned message is refused
+// rather than read without that message's own signature.
+func TestSignedReleaseRejectsNestedClearsign(t *testing.T) {
+	text := "-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA256\n\n" +
+		"Codename: bookworm\nSHA256:\n abcd 12 main/binary-amd64/Packages.xz\n" +
+		"-----BEGIN PGP SIGNATURE-----\n\niQIz\n-----END PGP SIGNATURE-----\n"
+	if _, err := signedRelease("InRelease", []byte(text)); !errors.Is(err, ErrMalformedIndex) {
+		t.Errorf("err = %v, want ErrMalformedIndex", err)
+	}
+	plain := "Codename: bookworm\nSHA256:\n abcd 12 main/binary-amd64/Packages.xz\n"
+	if rel, err := signedRelease("InRelease", []byte(plain)); err != nil || rel.codename != "bookworm" {
+		t.Errorf("plain text: release %+v, err %v", rel, err)
+	}
+}
+
 func TestDistroFromCodename(t *testing.T) {
 	for in, want := range map[string]string{
 		"bookworm":          "bookworm",

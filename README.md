@@ -643,6 +643,25 @@ cursor = next
 
 Both take `changes.WithClient` for a configured `*client.Client` and `changes.WithURL` for a registry other than the public one. Packagist names the metadata files that changed (`vendor/pkg`, `vendor/pkg~dev`); a deleted package is reported as both.
 
+## Repository Indexes (`repoindex/`)
+
+`repoindex` reads the top-level index of a Debian or RPM repository from bytes the caller already has. It fetches nothing, so a cache or mirror keeps its own compression preference and cache lifetime while using the same parsing as the `deb` and `rpm` registry clients.
+
+```go
+rel, err := repoindex.ParseDebianRelease(inRelease) // Release or InRelease; the signature is not checked
+for _, f := range rel.SHA256 {
+    fmt.Println(f.Path, f.SHA256, f.Size)
+}
+entry, ok := rel.File("main/binary-amd64/Packages.xz")
+
+md, err := repoindex.ParseRepomd(repomdXML)
+primary, ok := md.ByType("primary")
+listed, ok := md.ByHref("repodata/abcd-filelists.xml.zst")
+fmt.Println(listed.Type, listed.ChecksumType, listed.Checksum)
+```
+
+`RepomdData.Href` is returned as written: check that it stays inside the repository before fetching it.
+
 ## Private Registries
 
 PURLs with a `repository_url` qualifier automatically use that URL:
