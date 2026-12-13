@@ -9,7 +9,7 @@
 //
 //	// Now all ecosystems are available
 //	ecosystems := registries.SupportedEcosystems()
-//	// ["alpm", "apk", "apm", "brew", "cargo", "clojars", "cocoapods", "composer", "conda", "cpan", "cran", "deb", "deno", "dub", "elm", "gem", "githubactions", "golang", "hackage", "haxelib", "helm", "hex", "julia", "luarocks", "maven", "nimble", "npm", "nuget", "pub", "pypi", "rpm", "swift", "terraform", "vscode-extension"]
+//	// ["alpm", "apk", "apm", "brew", "cargo", "clojars", "cocoapods", "composer", "conda", "cpan", "cran", "deb", "deno", "dub", "elm", "gem", "githubactions", "golang", "hackage", "haxelib", "helm", "hex", "julia", "luarocks", "maven", "nimble", "npm", "nuget", "oci", "pub", "pypi", "rpm", "swift", "terraform", "vscode-extension"]
 package all
 
 import (
@@ -39,6 +39,7 @@ import (
 	_ "github.com/git-pkgs/registries/internal/nimble"
 	_ "github.com/git-pkgs/registries/internal/npm"
 	_ "github.com/git-pkgs/registries/internal/nuget"
+	_ "github.com/git-pkgs/registries/internal/oci"
 	_ "github.com/git-pkgs/registries/internal/packagist"
 	_ "github.com/git-pkgs/registries/internal/pub"
 	_ "github.com/git-pkgs/registries/internal/pypi"

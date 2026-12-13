@@ -5,9 +5,12 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"sort"
 	"strings"
 	"testing"
@@ -20,7 +23,7 @@ import (
 func TestSupportedEcosystems(t *testing.T) {
 	ecosystems := registries.SupportedEcosystems()
 
-	expected := []string{"alpm", "apk", "apm", "brew", "cargo", "clojars", "cocoapods", "composer", "conda", "cpan", "cran", "deb", "deno", "dub", "elm", "gem", "githubactions", "golang", "hackage", "haxelib", "helm", "hex", "julia", "luarocks", "maven", "nimble", "npm", "nuget", "pub", "pypi", "rpm", "swift", "terraform", "vscode-extension"}
+	expected := []string{"alpm", "apk", "apm", "brew", "cargo", "clojars", "cocoapods", "composer", "conda", "cpan", "cran", "deb", "deno", "dub", "elm", "gem", "githubactions", "golang", "hackage", "haxelib", "helm", "hex", "julia", "luarocks", "maven", "nimble", "npm", "nuget", "oci", "pub", "pypi", "rpm", "swift", "terraform", "vscode-extension"}
 	sort.Strings(ecosystems)
 
 	if len(ecosystems) != len(expected) {
@@ -73,6 +76,7 @@ func TestNew(t *testing.T) {
 		{"apk", true},
 		{"deb", true},
 		{"rpm", true},
+		{"oci", true},
 		{"unknown", true},
 	}
 
@@ -125,6 +129,7 @@ func TestDefaultURL(t *testing.T) {
 		{"apk", ""},
 		{"deb", ""},
 		{"rpm", ""},
+		{"oci", ""},
 	}
 
 	for _, tt := range tests {
@@ -328,6 +333,50 @@ func TestAPKFromPURL(t *testing.T) {
 	}
 
 	if _, err := registries.FetchVersionFromPURL(context.Background(), "pkg:apk/alpine/curl@8.22.0-r0?arch=x86_64", nil); err == nil || !strings.Contains(err.Error(), "no registry URL configured") {
+		t.Errorf("missing URL err = %v", err)
+	}
+}
+
+func TestOCIFromPURL(t *testing.T) {
+	manifest := []byte(`{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json",` +
+		`"config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"sha256:` + strings.Repeat("c", 64) + `","size":2},` +
+		`"layers":[],"annotations":{"org.opencontainers.image.version":"1.0.0"}}`)
+	sum := sha256.Sum256(manifest)
+	digest := "sha256:" + hex.EncodeToString(sum[:])
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v2/acme/widget/tags/list":
+			_, _ = w.Write([]byte(`{"name":"acme/widget","tags":["1.0.0","latest"]}`))
+		case "/v2/acme/widget/manifests/1.0.0", "/v2/acme/widget/manifests/latest", "/v2/acme/widget/manifests/" + digest:
+			w.Header().Set("Content-Type", "application/vnd.oci.image.manifest.v1+json")
+			w.Header().Set("Docker-Content-Digest", digest)
+			_, _ = w.Write(manifest)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	purl := "pkg:oci/widget@" + url.QueryEscape(digest) + "?repository_url=" + url.QueryEscape(srv.URL+"/acme/widget") + "&tag=latest"
+	v, err := registries.FetchVersionFromPURL(context.Background(), purl, nil)
+	if err != nil {
+		t.Fatalf("FetchVersionFromPURL failed: %v", err)
+	}
+	if v.Number != digest || v.Metadata["version"] != "1.0.0" {
+		t.Errorf("version = %+v", v)
+	}
+
+	pkg, err := registries.FetchPackageFromPURL(context.Background(), purl, nil)
+	if err != nil || pkg.Name != "acme/widget" || pkg.LatestVersion != "" {
+		t.Errorf("package = %+v, %v", pkg, err)
+	}
+
+	deps, err := registries.FetchDependenciesFromPURL(context.Background(), purl, nil)
+	if err != nil || len(deps) != 0 {
+		t.Errorf("deps = %+v, %v", deps, err)
+	}
+
+	if _, err := registries.FetchVersionFromPURL(context.Background(), "pkg:oci/widget@"+url.QueryEscape(digest), nil); err == nil || !strings.Contains(err.Error(), "no registry URL configured") {
 		t.Errorf("missing URL err = %v", err)
 	}
 }
