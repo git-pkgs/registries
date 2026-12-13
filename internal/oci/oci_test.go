@@ -940,8 +940,14 @@ func TestCredentialsAllowed(t *testing.T) {
 		{"https://reg.example/a/b", "http://reg.example/token", false},
 		{"https://reg.example/a/b", "http://auth.example/token", false},
 		{"http://localhost:5000/a/b", "http://localhost:5000/token", true},
+		{"http://127.0.0.1:5000/a/b", "http://127.0.0.1:5000/token", true},
+		{"http://[::1]:5000/a/b", "http://[::1]:5000/token", true},
 		{"http://localhost:5000/a/b", "http://auth.example/token", false},
 		{"http://localhost:5000/a/b", "https://auth.example/token", true},
+		// A remote registry over plain HTTP gets no credentials, even on its
+		// own host.
+		{"http://reg.internal:5000/a/b", "http://reg.internal:5000/token", false},
+		{"http://reg.internal:5000/a/b", "https://auth.example/token", true},
 	} {
 		realm, _ := url.Parse(tt.realm)
 		if got := New(tt.registry, nil).credentialsAllowed(realm); got != tt.want {
@@ -984,6 +990,63 @@ func TestRedirectDowngradeRefused(t *testing.T) {
 	}
 	if c.HTTPClient.CheckRedirect != nil {
 		t.Error("the caller's http.Client was changed")
+	}
+}
+
+// The guard checks each hop against the one before it: in an
+// http -> https -> http chain the last hop is a downgrade too.
+func TestMultiHopRedirectDowngradeRefused(t *testing.T) {
+	var lastHits int
+	last := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		lastHits++
+		_, _ = w.Write([]byte(`{"tags":[]}`))
+	}))
+	defer last.Close()
+	secure := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, last.URL+r.URL.RequestURI(), http.StatusFound)
+	}))
+	defer secure.Close()
+	want := "Basic " + base64.StdEncoding.EncodeToString([]byte("robot:secret"))
+	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != want {
+			w.Header().Set("WWW-Authenticate", `Basic realm="reg"`)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		http.Redirect(w, r, secure.URL+r.URL.RequestURI(), http.StatusFound)
+	}))
+	defer first.Close()
+
+	c := core.DefaultClient()
+	c.MaxRetries = 0
+	c.HTTPClient = secure.Client()
+	client.WithOCICredentials(strings.TrimPrefix(first.URL, "http://"), "robot", "secret")(c)
+	_, err := New(first.URL+"/"+testRepo, c).FetchVersions(context.Background(), testRepo)
+	if err == nil || lastHits != 0 {
+		t.Errorf("err = %v, requests after the downgrade = %d; want refused", err, lastHits)
+	}
+}
+
+// Basic credentials go over plain HTTP only to a loopback registry.
+func TestBasicOverPlainHTTPOnlyToLoopback(t *testing.T) {
+	challenge := []string{`Basic realm="reg"`}
+	for _, tt := range []struct {
+		url, host string
+		allowed   bool
+	}{
+		{"http://reg.internal:5000/a/b", "reg.internal:5000", false},
+		{"https://reg.internal/a/b", "reg.internal", true},
+		{"http://localhost:5000/a/b", "localhost:5000", true},
+	} {
+		c := core.DefaultClient()
+		client.WithOCICredentials(tt.host, "robot", "secret")(c)
+		auth, err := New(tt.url, c).authorize(context.Background(), challenge)
+		if tt.allowed != (err == nil) || (err != nil && !errors.Is(err, ErrUnauthorized)) {
+			t.Errorf("%s: auth %q, err %v; allowed = %v", tt.url, auth, err, tt.allowed)
+		}
+		if !tt.allowed && auth != "" {
+			t.Errorf("%s: built Authorization %q", tt.url, auth)
+		}
 	}
 }
 

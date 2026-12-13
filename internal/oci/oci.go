@@ -122,19 +122,22 @@ func New(baseURL string, c *core.Client) *Registry {
 
 // withoutAuthDowngrade returns a copy of c whose redirects refuse to move a
 // request carrying Authorization from https to http. net/http keeps the
-// header on a redirect to the same host whatever the scheme.
+// header on a redirect to the same host whatever the scheme. Each hop is
+// checked against the one before it, using the headers net/http is about
+// to send.
 func withoutAuthDowngrade(c *core.Client) *core.Client {
 	if c.HTTPClient == nil {
 		return c
 	}
 	hc := *c.HTTPClient
-	previous := hc.CheckRedirect
+	policy := hc.CheckRedirect
 	hc.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		if req.URL.Scheme != "https" && via[0].URL.Scheme == "https" && via[0].Header.Get("Authorization") != "" {
+		previous := via[len(via)-1]
+		if req.URL.Scheme != "https" && previous.URL.Scheme == "https" && req.Header.Get("Authorization") != "" {
 			return fmt.Errorf("%w: refusing a redirect from https to %s with credentials", ErrUnauthorized, req.URL.Scheme)
 		}
-		if previous != nil {
-			return previous(req, via)
+		if policy != nil {
+			return policy(req, via)
 		}
 		if len(via) >= maxRedirects {
 			return fmt.Errorf("stopped after %d redirects", maxRedirects)

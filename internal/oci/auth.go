@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -69,6 +70,9 @@ func (r *Registry) authorize(ctx context.Context, headers []string) (string, err
 		return "Bearer " + token, nil
 	}
 	if basic && r.creds != nil {
+		if !strings.HasPrefix(r.baseURL, "https://") && !isLoopback(r.host) {
+			return "", fmt.Errorf("%w: refusing to send credentials over plain HTTP to %s", ErrUnauthorized, r.host)
+		}
 		raw := r.creds.Username + ":" + r.creds.Password
 		return "Basic " + base64.StdEncoding.EncodeToString([]byte(raw)), nil
 	}
@@ -125,13 +129,27 @@ func (r *Registry) fetchToken(ctx context.Context, params map[string]string) (st
 }
 
 // credentialsAllowed reports whether credentials may go to a token realm:
-// over HTTPS, or over plain HTTP only to the host of a registry that was
-// itself configured over plain HTTP.
+// over HTTPS, or over plain HTTP only to a loopback registry configured
+// with http://, as a local test registry is.
 func (r *Registry) credentialsAllowed(realm *url.URL) bool {
 	if realm.Scheme == "https" {
 		return true
 	}
-	return strings.HasPrefix(r.baseURL, "http://") && strings.EqualFold(realm.Host, r.host)
+	return strings.HasPrefix(r.baseURL, "http://") && strings.EqualFold(realm.Host, r.host) && isLoopback(r.host)
+}
+
+// isLoopback reports whether host, with an optional port, is localhost or a
+// loopback address.
+func isLoopback(host string) bool {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.Trim(host, "[]")
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 type challenge struct {
