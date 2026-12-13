@@ -12,6 +12,7 @@ import (
 	"math/rand"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/git-pkgs/registries/safehttp"
@@ -52,6 +53,17 @@ type Client struct {
 	// armored or binary, its Release files must be signed with. See
 	// WithDebianKeyring.
 	DebianKeyrings map[string][]byte
+	// OCICredentials maps an OCI registry host, such as ghcr.io or
+	// registry.example.com:5000, to the credentials its token service or
+	// Basic challenge is answered with. See WithOCICredentials.
+	OCICredentials map[string]OCICredential
+}
+
+// OCICredential is a username and password, or a username and access
+// token, for an OCI registry.
+type OCICredential struct {
+	Username string
+	Password string
 }
 
 // DefaultClient returns a client with sensible defaults.
@@ -113,6 +125,15 @@ func (c *Client) GetJSONWithFinalURL(ctx context.Context, rawURL string, v any) 
 func (c *Client) GetBody(ctx context.Context, url string) ([]byte, error) {
 	body, _, err := c.getBody(ctx, url, nil)
 	return body, err
+}
+
+// GetBodyWithHeaders sends request headers, which replace the default
+// Accept, then returns the response body and headers. It uses the same
+// retry, rate-limit and size policy as GetBody. On failure it returns the
+// headers of the last response received, such as a 401's
+// WWW-Authenticate, with an *HTTPError carrying the status.
+func (c *Client) GetBodyWithHeaders(ctx context.Context, url string, headers http.Header) ([]byte, http.Header, error) {
+	return c.getBody(ctx, url, headers)
 }
 
 func (c *Client) getBody(ctx context.Context, url string, headers http.Header) ([]byte, http.Header, error) {
@@ -446,6 +467,23 @@ func WithDebianKeyring(archiveURL string, keyring []byte) Option {
 		}
 		keyrings[archiveURL] = keyring
 		c.DebianKeyrings = keyrings
+	}
+}
+
+// WithOCICredentials makes the oci registry send username and password
+// to the token service of the registry at host (such as ghcr.io), or to the
+// registry itself when it asks for Basic authentication. They are sent to a
+// token service only over HTTPS or on the registry's own host. They never
+// appear in returned metadata. Registries without credentials are read
+// anonymously.
+func WithOCICredentials(host, username, password string) Option {
+	return func(c *Client) {
+		creds := make(map[string]OCICredential, len(c.OCICredentials)+1)
+		for k, v := range c.OCICredentials {
+			creds[k] = v
+		}
+		creds[strings.ToLower(host)] = OCICredential{Username: username, Password: password}
+		c.OCICredentials = creds
 	}
 }
 

@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -70,5 +71,43 @@ func TestGetJSONWithHeadersFailure(t *testing.T) {
 				t.Errorf("headers = %#v, err = %v", headers, err)
 			}
 		})
+	}
+}
+
+func TestGetBodyWithHeaders(t *testing.T) {
+	attempts := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts++
+		if got := r.Header.Values("Accept"); len(got) != 2 || got[0] != "application/vnd.oci.image.manifest.v1+json" {
+			t.Errorf("Accept = %q", got)
+		}
+		if attempts == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Docker-Content-Digest", "sha256:abc")
+		_, _ = fmt.Fprint(w, `{"schemaVersion":2}`)
+	}))
+	defer server.Close()
+	c := DefaultClient()
+	c.MaxRetries = 1
+	c.BaseDelay = 0
+	requestHeaders := http.Header{"Accept": {"application/vnd.oci.image.manifest.v1+json", "application/vnd.oci.image.index.v1+json"}}
+	body, headers, err := c.GetBodyWithHeaders(context.Background(), server.URL, requestHeaders)
+	if err != nil || string(body) != `{"schemaVersion":2}` || headers.Get("Docker-Content-Digest") != "sha256:abc" || attempts != 2 {
+		t.Fatalf("body = %q, headers = %#v, attempts = %d, err = %v", body, headers, attempts, err)
+	}
+}
+
+func TestGetBodyWithHeadersUnauthorized(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="https://auth.example.test/token"`)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer server.Close()
+	body, headers, err := DefaultClient().GetBodyWithHeaders(context.Background(), server.URL, nil)
+	var httpErr *HTTPError
+	if body != nil || !errors.As(err, &httpErr) || httpErr.StatusCode != http.StatusUnauthorized || headers.Get("WWW-Authenticate") == "" {
+		t.Errorf("body = %q, headers = %#v, err = %v", body, headers, err)
 	}
 }

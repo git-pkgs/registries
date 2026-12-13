@@ -160,6 +160,9 @@ var WithMaxStreamSize = client.WithMaxStreamSize
 // against an OpenPGP keyring.
 var WithDebianKeyring = client.WithDebianKeyring
 
+// WithOCICredentials sets the credentials for an OCI registry host.
+var WithOCICredentials = client.WithOCICredentials
+
 // SupportedEcosystems returns all registered ecosystem types.
 // Note: ecosystems must be imported to be registered.
 func SupportedEcosystems() []string {
