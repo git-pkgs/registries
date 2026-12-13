@@ -473,8 +473,8 @@ func WithDebianKeyring(archiveURL string, keyring []byte) Option {
 // WithOCICredentials makes the oci registry send username and password
 // to the token service of the registry at host (such as ghcr.io), or to the
 // registry itself when it asks for Basic authentication. They are sent to a
-// token service only over HTTPS or on the registry's own host. They never
-// appear in returned metadata. Registries without credentials are read
+// token service only over HTTPS, or over plain HTTP to the host of a
+// registry configured with http://. They never appear in returned metadata. Registries without credentials are read
 // anonymously.
 func WithOCICredentials(host, username, password string) Option {
 	return func(c *Client) {

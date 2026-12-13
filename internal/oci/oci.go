@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -31,6 +32,11 @@ const (
 	maxManifestSize = 4 << 20
 	// fetchConcurrency bounds the manifests fetched at once.
 	fetchConcurrency = 8
+	// tagsPageSize is the n asked for on the first tags/list page; later
+	// pages follow the registry's Link.
+	tagsPageSize = 100
+	// maxRedirects matches net/http's default.
+	maxRedirects = 10
 )
 
 // Standard OCI annotation keys mapped to the shared types.
@@ -100,7 +106,7 @@ func New(baseURL string, c *core.Client) *Registry {
 	if c == nil {
 		c = core.DefaultClient()
 	}
-	r := &Registry{client: c}
+	r := &Registry{client: withoutAuthDowngrade(c)}
 	r.configErr = r.configure(baseURL)
 	if r.configErr == nil {
 		for _, host := range []string{r.host, r.purlHost} {
@@ -114,17 +120,51 @@ func New(baseURL string, c *core.Client) *Registry {
 	return r
 }
 
+// withoutAuthDowngrade returns a copy of c whose redirects refuse to move a
+// request carrying Authorization from https to http. net/http keeps the
+// header on a redirect to the same host whatever the scheme.
+func withoutAuthDowngrade(c *core.Client) *core.Client {
+	if c.HTTPClient == nil {
+		return c
+	}
+	hc := *c.HTTPClient
+	previous := hc.CheckRedirect
+	hc.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if req.URL.Scheme != "https" && via[0].URL.Scheme == "https" && via[0].Header.Get("Authorization") != "" {
+			return fmt.Errorf("%w: refusing a redirect from https to %s with credentials", ErrUnauthorized, req.URL.Scheme)
+		}
+		if previous != nil {
+			return previous(req, via)
+		}
+		if len(via) >= maxRedirects {
+			return fmt.Errorf("stopped after %d redirects", maxRedirects)
+		}
+		return nil
+	}
+	copied := *c
+	copied.HTTPClient = &hc
+	return &copied
+}
+
 func (r *Registry) configure(baseURL string) error {
 	raw := strings.TrimSpace(baseURL)
 	if raw != "" && !strings.Contains(raw, "://") {
 		raw = "https://" + raw
 	}
+	// Errors name the URL by scheme, host and path only: it may carry
+	// credentials or a token.
 	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-		return fmt.Errorf("%w: %q is not a registry URL", ErrInvalidConfig, baseURL)
+	if err != nil {
+		return fmt.Errorf("%w: the URL does not parse", ErrInvalidConfig)
 	}
-	if u.RawQuery != "" || u.Fragment != "" || u.User != nil {
-		return fmt.Errorf("%w: %q has a query, fragment or credentials", ErrInvalidConfig, baseURL)
+	if (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return fmt.Errorf("%w: %q is not an http or https registry URL", ErrInvalidConfig, safeURL(u))
+	}
+	if u.User != nil {
+		return fmt.Errorf("%w: %q carries credentials; use WithOCICredentials", ErrInvalidConfig, safeURL(u))
+	}
+	if u.RawQuery != "" || u.Fragment != "" {
+		return fmt.Errorf("%w: %q has a query or fragment", ErrInvalidConfig, safeURL(u))
 	}
 	repository := strings.Trim(u.Path, "/")
 	host := strings.ToLower(u.Host)
@@ -138,12 +178,17 @@ func (r *Registry) configure(baseURL string) error {
 		repository = "library/" + repository
 	}
 	if !repositoryPattern.MatchString(repository) {
-		return fmt.Errorf("%w: %q names no repository", ErrInvalidConfig, baseURL)
+		return fmt.Errorf("%w: %q names no repository", ErrInvalidConfig, safeURL(u))
 	}
 	r.baseURL = u.Scheme + "://" + host
 	r.host = host
 	r.repository = repository
 	return nil
+}
+
+// safeURL is u without user info, query or fragment.
+func safeURL(u *url.URL) string {
+	return (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: u.Path}).String()
 }
 
 func (r *Registry) Ecosystem() string {
@@ -178,7 +223,7 @@ func (r *Registry) repoURL(suffix string) string {
 func (r *Registry) listTags(ctx context.Context) ([]string, error) {
 	var tags []string
 	seen := map[string]bool{}
-	next := r.repoURL("/tags/list")
+	next := r.repoURL("/tags/list?n=" + strconv.Itoa(tagsPageSize))
 	for page := 0; next != ""; page++ {
 		if page >= core.MaxPages {
 			return nil, fmt.Errorf("%w: %s tags/list", core.ErrTooManyPages, r.repository)
@@ -486,6 +531,12 @@ func (u *URLs) PURL(name, version string) string {
 	if r.configErr != nil {
 		return purl.New(ecosystem, "", lastSegment(strings.Trim(name, "/")), version, nil).String()
 	}
-	qualifiers := map[string]string{"repository_url": r.purlHost + "/" + r.repository}
+	// https is left implicit, as in the PURL spec's examples. http is kept,
+	// or the PURL would read back as https.
+	repositoryURL := r.purlHost + "/" + r.repository
+	if strings.HasPrefix(r.baseURL, "http://") {
+		repositoryURL = "http://" + repositoryURL
+	}
+	qualifiers := map[string]string{"repository_url": repositoryURL}
 	return purl.New(ecosystem, "", lastSegment(r.repository), version, qualifiers).String()
 }

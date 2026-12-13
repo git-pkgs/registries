@@ -123,7 +123,29 @@ func parseManifest(body []byte, contentType, headerDigest, ref string) (*fetched
 	if m.MediaType != "" && m.MediaType != mediaType {
 		return nil, fmt.Errorf("%w: %s is served as %q but declares %q", ErrUnexpectedMediaType, ref, mediaType, m.MediaType)
 	}
+	if err := checkRequired(body, mediaType); err != nil {
+		return nil, fmt.Errorf("%w: %s %w", ErrMalformed, ref, err)
+	}
 	return &fetched{digest: digest, mediaType: mediaType, manifest: m}, nil
+}
+
+// checkRequired checks that a manifest has config and layers. An index
+// must have manifests. An empty array is present; an absent or null field is not.
+func checkRequired(body []byte, mediaType string) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(body, &fields); err != nil {
+		return err
+	}
+	required := []string{"config", "layers"}
+	if mediaType == MediaTypeOCIIndex || mediaType == MediaTypeDockerManifestList {
+		required = []string{"manifests"}
+	}
+	for _, name := range required {
+		if raw, ok := fields[name]; !ok || string(raw) == "null" {
+			return fmt.Errorf("has no %s", name)
+		}
+	}
+	return nil
 }
 
 func isDigest(ref string) bool {

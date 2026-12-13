@@ -33,6 +33,8 @@ func (r *Registry) get(ctx context.Context, rawURL string, accept []string) ([]b
 	if isStatus(err, http.StatusUnauthorized) {
 		return nil, respHeaders, fmt.Errorf("%w: %s refused the credentials it asked for", ErrUnauthorized, r.host)
 	}
+	// Kept only once the registry has accepted it.
+	r.keep(auth)
 	return body, respHeaders, err
 }
 
@@ -43,25 +45,32 @@ func (r *Registry) authorization() string {
 }
 
 // authorize answers a 401 challenge: a Bearer challenge with a token from
-// its realm, a Basic one with the configured credentials.
-func (r *Registry) authorize(ctx context.Context, challenges []string) (string, error) {
+// its realm, a Basic one with the configured credentials. Bearer is
+// preferred wherever it is listed. The caller keeps the result once the
+// registry accepts it.
+func (r *Registry) authorize(ctx context.Context, headers []string) (string, error) {
+	var bearer map[string]string
 	var basic bool
-	for _, header := range challenges {
-		scheme, params := parseChallenge(header)
-		switch scheme {
-		case "bearer":
-			token, err := r.fetchToken(ctx, params)
-			if err != nil {
-				return "", err
+	for _, header := range headers {
+		for _, c := range parseChallenges(header) {
+			switch {
+			case c.scheme == "bearer" && bearer == nil:
+				bearer = c.params
+			case c.scheme == "basic":
+				basic = true
 			}
-			return r.keep("Bearer " + token), nil
-		case "basic":
-			basic = true
 		}
+	}
+	if bearer != nil {
+		token, err := r.fetchToken(ctx, bearer)
+		if err != nil {
+			return "", err
+		}
+		return "Bearer " + token, nil
 	}
 	if basic && r.creds != nil {
 		raw := r.creds.Username + ":" + r.creds.Password
-		return r.keep("Basic " + base64.StdEncoding.EncodeToString([]byte(raw))), nil
+		return "Basic " + base64.StdEncoding.EncodeToString([]byte(raw)), nil
 	}
 	if basic {
 		return "", fmt.Errorf("%w: %s asks for credentials and none are configured", ErrUnauthorized, r.host)
@@ -69,16 +78,14 @@ func (r *Registry) authorize(ctx context.Context, challenges []string) (string, 
 	return "", fmt.Errorf("%w: %s sent no Bearer or Basic challenge", ErrUnauthorized, r.host)
 }
 
-func (r *Registry) keep(auth string) string {
+func (r *Registry) keep(auth string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.auth = auth
-	return auth
 }
 
 // fetchToken asks a Bearer challenge's realm for a pull token for the
-// repository. Credentials go with it only over HTTPS, or to the registry's
-// own host.
+// repository, sending the credentials where credentialsAllowed permits.
 func (r *Registry) fetchToken(ctx context.Context, params map[string]string) (string, error) {
 	realm, err := url.Parse(params["realm"])
 	if err != nil || (realm.Scheme != "https" && realm.Scheme != "http") || realm.Host == "" {
@@ -92,7 +99,7 @@ func (r *Registry) fetchToken(ctx context.Context, params map[string]string) (st
 	realm.RawQuery = q.Encode()
 
 	headers := http.Header{"Accept": {"application/json"}}
-	if r.creds != nil && (realm.Scheme == "https" || strings.EqualFold(realm.Host, r.host)) {
+	if r.creds != nil && r.credentialsAllowed(realm) {
 		raw := r.creds.Username + ":" + r.creds.Password
 		headers.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(raw)))
 	}
@@ -101,11 +108,11 @@ func (r *Registry) fetchToken(ctx context.Context, params map[string]string) (st
 		AccessToken string `json:"access_token"` //nolint:tagliatelle // the token API's field name
 	}
 	if _, err := r.client.GetJSONWithHeaders(ctx, realm.String(), headers, &resp); err != nil {
-		var httpErr *core.HTTPError
-		if errors.As(err, &httpErr) {
-			return "", fmt.Errorf("%w: token service %s answered %d", ErrUnauthorized, realm.Host, httpErr.StatusCode)
+		if isStatus(err, http.StatusUnauthorized) || isStatus(err, http.StatusForbidden) {
+			return "", fmt.Errorf("%w: token service %s refused the request", ErrUnauthorized, realm.Host)
 		}
-		return "", fmt.Errorf("%w: token service %s: %w", ErrUnauthorized, realm.Host, err)
+		// An outage or rate limit stays an *HTTPError or *RateLimitError.
+		return "", fmt.Errorf("token service %s: %w", realm.Host, err)
 	}
 	token := resp.Token
 	if token == "" {
@@ -117,61 +124,96 @@ func (r *Registry) fetchToken(ctx context.Context, params map[string]string) (st
 	return token, nil
 }
 
-// parseChallenge reads one WWW-Authenticate challenge: a scheme, then
-// comma-separated name=value parameters whose values may be quoted.
-func parseChallenge(header string) (string, map[string]string) {
-	header = strings.TrimSpace(header)
-	scheme, rest, _ := strings.Cut(header, " ")
-	params := map[string]string{}
-	for rest = strings.TrimSpace(rest); rest != ""; {
-		name, after, ok := strings.Cut(rest, "=")
-		if !ok {
-			break
-		}
-		name = strings.ToLower(strings.TrimSpace(name))
-		after = strings.TrimSpace(after)
-		var value string
-		if strings.HasPrefix(after, `"`) {
-			var b strings.Builder
-			i := 1
-			for ; i < len(after) && after[i] != '"'; i++ {
-				if after[i] == '\\' && i+1 < len(after) {
-					i++
-				}
-				b.WriteByte(after[i])
-			}
-			value, rest = b.String(), after[min(i+1, len(after)):]
-		} else {
-			value, rest, _ = strings.Cut(after, ",")
-			value = strings.TrimSpace(value)
-			rest = "," + rest
-		}
-		params[name] = value
-		rest = strings.TrimSpace(rest)
-		rest = strings.TrimSpace(strings.TrimPrefix(rest, ","))
+// credentialsAllowed reports whether credentials may go to a token realm:
+// over HTTPS, or over plain HTTP only to the host of a registry that was
+// itself configured over plain HTTP.
+func (r *Registry) credentialsAllowed(realm *url.URL) bool {
+	if realm.Scheme == "https" {
+		return true
 	}
-	return strings.ToLower(scheme), params
+	return strings.HasPrefix(r.baseURL, "http://") && strings.EqualFold(realm.Host, r.host)
+}
+
+type challenge struct {
+	scheme string
+	params map[string]string
+}
+
+// parseChallenges reads the challenges of one WWW-Authenticate field. A
+// field may list several, such as Basic and Bearer: a token followed by "="
+// is a parameter of the current challenge. Any other token starts a new
+// one. Quoted values may hold commas and escaped quotes.
+func parseChallenges(field string) []challenge {
+	var out []challenge
+	isSpace := func(c byte) bool { return c == ' ' || c == '\t' }
+	for i := 0; i < len(field); {
+		for i < len(field) && (isSpace(field[i]) || field[i] == ',') {
+			i++
+		}
+		start := i
+		for i < len(field) && !isSpace(field[i]) && field[i] != ',' && field[i] != '=' {
+			i++
+		}
+		token := field[start:i]
+		if token == "" {
+			i++ // a stray "="
+			continue
+		}
+		j := i
+		for j < len(field) && isSpace(field[j]) {
+			j++
+		}
+		if j < len(field) && field[j] == '=' && len(out) > 0 {
+			i = j + 1
+			for i < len(field) && isSpace(field[i]) {
+				i++
+			}
+			var value string
+			value, i = readParamValue(field, i)
+			out[len(out)-1].params[strings.ToLower(token)] = value
+			continue
+		}
+		out = append(out, challenge{scheme: strings.ToLower(token), params: map[string]string{}})
+	}
+	return out
+}
+
+// readParamValue reads a quoted string or a token starting at i. It
+// returns the value with the index after it.
+func readParamValue(field string, i int) (string, int) {
+	if i < len(field) && field[i] == '"' {
+		var b strings.Builder
+		for i++; i < len(field) && field[i] != '"'; i++ {
+			if field[i] == '\\' && i+1 < len(field) {
+				i++
+			}
+			b.WriteByte(field[i])
+		}
+		return b.String(), i + 1
+	}
+	start := i
+	for i < len(field) && field[i] != ',' {
+		i++
+	}
+	return strings.TrimSpace(field[start:i]), i
 }
 
 // nextLink returns the next page from a Link header, resolved against the
 // current page. A next page on another host is an error, so a registry
 // cannot point the client elsewhere.
-func (r *Registry) nextLink(current string, links []string) (string, error) {
-	for _, header := range links {
-		for _, link := range strings.Split(header, ",") {
-			target, params, ok := strings.Cut(link, ";")
-			if !ok || !hasRelNext(params) {
+func (r *Registry) nextLink(current string, fields []string) (string, error) {
+	for _, field := range fields {
+		for _, l := range parseLinks(field) {
+			if !hasRelNext(l.params) {
 				continue
 			}
-			target = strings.TrimSpace(target)
-			target = strings.TrimSuffix(strings.TrimPrefix(target, "<"), ">")
 			base, err := url.Parse(current)
 			if err != nil {
 				return "", err
 			}
-			next, err := base.Parse(target)
+			next, err := base.Parse(l.target)
 			if err != nil || next.Scheme != base.Scheme || !strings.EqualFold(next.Host, base.Host) {
-				return "", fmt.Errorf("%w: tags/list next page %q leaves %s", ErrMalformed, target, base.Host)
+				return "", fmt.Errorf("%w: tags/list next page %q leaves %s", ErrMalformed, l.target, base.Host)
 			}
 			return next.String(), nil
 		}
@@ -179,15 +221,65 @@ func (r *Registry) nextLink(current string, links []string) (string, error) {
 	return "", nil
 }
 
-func hasRelNext(params string) bool {
-	for _, param := range strings.Split(params, ";") {
-		name, value, ok := strings.Cut(strings.TrimSpace(param), "=")
-		if ok && strings.EqualFold(strings.TrimSpace(name), "rel") {
-			for _, rel := range strings.Fields(strings.Trim(strings.TrimSpace(value), `"`)) {
-				if strings.EqualFold(rel, "next") {
-					return true
+type link struct {
+	target string
+	params map[string]string
+}
+
+// parseLinks reads a Link field: <target> entries with ;-separated
+// parameters, split at commas outside the target and quoted values.
+func parseLinks(field string) []link {
+	var out []link
+	for i := 0; i < len(field); {
+		open := strings.IndexByte(field[i:], '<')
+		if open < 0 {
+			break
+		}
+		i += open + 1
+		closing := strings.IndexByte(field[i:], '>')
+		if closing < 0 {
+			break
+		}
+		l := link{target: field[i : i+closing], params: map[string]string{}}
+		i += closing + 1
+		for i < len(field) && field[i] != ',' {
+			if field[i] != ';' {
+				i++
+				continue
+			}
+			i++
+			start := i
+			for i < len(field) && field[i] != '=' && field[i] != ';' && field[i] != ',' {
+				i++
+			}
+			name := strings.ToLower(strings.TrimSpace(field[start:i]))
+			value := ""
+			if i < len(field) && field[i] == '=' {
+				i++
+				for i < len(field) && field[i] == ' ' {
+					i++
+				}
+				if i < len(field) && field[i] == '"' {
+					value, i = readParamValue(field, i)
+				} else {
+					start := i
+					for i < len(field) && field[i] != ';' && field[i] != ',' {
+						i++
+					}
+					value = strings.TrimSpace(field[start:i])
 				}
 			}
+			l.params[name] = value
+		}
+		out = append(out, l)
+	}
+	return out
+}
+
+func hasRelNext(params map[string]string) bool {
+	for _, rel := range strings.Fields(params["rel"]) {
+		if strings.EqualFold(rel, "next") {
+			return true
 		}
 	}
 	return false

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"sort"
 	"strconv"
@@ -64,6 +65,8 @@ type fakeRegistry struct {
 	tokenCreds string
 	// realm overrides the Bearer realm.
 	realm string
+	// combined sends Basic and Bearer challenges in one field, Basic first.
+	combined bool
 
 	omitDigest   bool
 	headerDigest map[string]string
@@ -73,6 +76,7 @@ type fakeRegistry struct {
 
 	mu            sync.Mutex
 	tokenRequests []*http.Request
+	tagsQueries   []string
 }
 
 func newFakeRegistry(t *testing.T) *fakeRegistry {
@@ -158,8 +162,11 @@ func (f *fakeRegistry) authorized(w http.ResponseWriter, r *http.Request) bool {
 		if realm == "" {
 			realm = f.server.URL + "/token"
 		}
-		w.Header().Set("WWW-Authenticate",
-			fmt.Sprintf(`Bearer realm=%q,service="fake-registry",scope="repository:%s:pull"`, realm, f.repo))
+		bearer := fmt.Sprintf(`Bearer realm=%q,service="fake-registry",scope="repository:%s:pull"`, realm, f.repo)
+		if f.combined {
+			bearer = `Basic realm="fake, registry", ` + bearer
+		}
+		w.Header().Set("WWW-Authenticate", bearer)
 	case "basic":
 		if r.Header.Get("Authorization") == f.basic() {
 			return true
@@ -193,6 +200,7 @@ func (f *fakeRegistry) edit(fn func()) {
 func (f *fakeRegistry) serveTags(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	tags := append([]string(nil), f.tags...)
+	f.tagsQueries = append(f.tagsQueries, r.URL.RawQuery)
 	f.mu.Unlock()
 	sort.Strings(tags)
 	start := 0
@@ -528,6 +536,8 @@ func TestNextLinkStaysOnRegistry(t *testing.T) {
 		{[]string{`<https://reg.example/v2/a/tags/list?last=y>; rel=next`}, "https://reg.example/v2/a/tags/list?last=y", false},
 		{[]string{`<https://other.example/v2/a/tags/list>; rel="next"`}, "", true},
 		{[]string{`</v2/a/tags/list?last=z>; rel="prev"`}, "", false},
+		{[]string{`</v2/a/tags/list?last=a,b>; rel="next"`}, "https://reg.example/v2/a/tags/list?last=a,b", false},
+		{[]string{`</v2/a/tags/list?p=1>; rel="prev", </v2/a/tags/list?p=3>; title="x, y"; rel="next"`}, "https://reg.example/v2/a/tags/list?p=3", false},
 		{nil, "", false},
 	} {
 		got, err := r.nextLink("https://reg.example/v2/a/tags/list", tt.links)
@@ -869,19 +879,192 @@ func TestURLs(t *testing.T) {
 	}
 }
 
-func TestParseChallenge(t *testing.T) {
-	scheme, params := parseChallenge(`Bearer realm="https://auth.docker.io/token",service="registry.docker.io",scope="repository:library/alpine:pull,push"`)
-	want := map[string]string{"realm": "https://auth.docker.io/token", "service": "registry.docker.io", "scope": "repository:library/alpine:pull,push"}
-	if scheme != "bearer" || !reflect.DeepEqual(params, want) {
-		t.Errorf("scheme %q, params %v", scheme, params)
+func TestParseChallenges(t *testing.T) {
+	got := parseChallenges(`Bearer realm="https://auth.docker.io/token",service="registry.docker.io",scope="repository:library/alpine:pull,push"`)
+	want := []challenge{{scheme: "bearer", params: map[string]string{
+		"realm": "https://auth.docker.io/token", "service": "registry.docker.io", "scope": "repository:library/alpine:pull,push",
+	}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("one challenge = %+v", got)
 	}
-	scheme, params = parseChallenge(`Basic realm=registry, charset="UTF-8"`)
-	if scheme != "basic" || params["realm"] != "registry" || params["charset"] != "UTF-8" {
-		t.Errorf("scheme %q, params %v", scheme, params)
+	got = parseChallenges(`Basic realm="a, b", charset=UTF-8, Bearer realm="https://auth.example/token" , service=reg`)
+	want = []challenge{
+		{scheme: "basic", params: map[string]string{"realm": "a, b", "charset": "UTF-8"}},
+		{scheme: "bearer", params: map[string]string{"realm": "https://auth.example/token", "service": "reg"}},
 	}
-	_, params = parseChallenge(`Bearer realm="a\"b"`)
-	if params["realm"] != `a"b` {
-		t.Errorf("escaped quote: %q", params["realm"])
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("two challenges = %+v", got)
+	}
+	got = parseChallenges(`Bearer realm="a\"b"`)
+	if len(got) != 1 || got[0].params["realm"] != `a"b` {
+		t.Errorf("escaped quote: %+v", got)
+	}
+}
+
+// Basic listed before Bearer in one field still gets an anonymous token.
+func TestCombinedChallenge(t *testing.T) {
+	f := newFakeRegistry(t)
+	f.auth = "bearer"
+	f.combined = true
+	f.push("1.0.0", ociImage(t, "1.0.0"))
+	if _, err := f.registry(t).FetchVersions(context.Background(), testRepo); err != nil {
+		t.Fatalf("FetchVersions: %v", err)
+	}
+	if len(f.tokenRequests) != 1 {
+		t.Errorf("token requests = %d, want 1", len(f.tokenRequests))
+	}
+}
+
+// A credential the registry refuses is not kept for later requests.
+func TestRefusedCredentialNotKept(t *testing.T) {
+	f := newFakeRegistry(t)
+	f.auth = "basic"
+	f.tokenCreds = "robot:right"
+	f.push("1.0.0", ociImage(t, "1.0.0"))
+	host := strings.TrimPrefix(f.server.URL, "http://")
+	reg := f.registry(t, client.WithOCICredentials(host, "robot", "wrong"))
+	if _, err := reg.FetchVersions(context.Background(), testRepo); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("err = %v, want ErrUnauthorized", err)
+	}
+	if got := reg.authorization(); got != "" {
+		t.Errorf("kept refused Authorization %q", got)
+	}
+}
+
+func TestCredentialsAllowed(t *testing.T) {
+	for _, tt := range []struct {
+		registry, realm string
+		want            bool
+	}{
+		{"https://reg.example/a/b", "https://auth.example/token", true},
+		{"https://reg.example/a/b", "http://reg.example/token", false},
+		{"https://reg.example/a/b", "http://auth.example/token", false},
+		{"http://localhost:5000/a/b", "http://localhost:5000/token", true},
+		{"http://localhost:5000/a/b", "http://auth.example/token", false},
+		{"http://localhost:5000/a/b", "https://auth.example/token", true},
+	} {
+		realm, _ := url.Parse(tt.realm)
+		if got := New(tt.registry, nil).credentialsAllowed(realm); got != tt.want {
+			t.Errorf("registry %s, realm %s: %v, want %v", tt.registry, tt.realm, got, tt.want)
+		}
+	}
+}
+
+// A redirect from https to http on the same host would keep Authorization
+// in net/http, so it is refused.
+func TestRedirectDowngradeRefused(t *testing.T) {
+	var plainAuth string
+	var plainHits int
+	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		plainHits++
+		plainAuth = r.Header.Get("Authorization")
+		_, _ = w.Write([]byte(`{"tags":[]}`))
+	}))
+	defer plain.Close()
+	want := "Basic " + base64.StdEncoding.EncodeToString([]byte("robot:secret"))
+	secure := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != want {
+			w.Header().Set("WWW-Authenticate", `Basic realm="reg"`)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		// Same hostname, plain http.
+		http.Redirect(w, r, plain.URL+r.URL.RequestURI(), http.StatusFound)
+	}))
+	defer secure.Close()
+
+	c := core.DefaultClient()
+	c.MaxRetries = 0
+	c.HTTPClient = secure.Client()
+	host := strings.TrimPrefix(secure.URL, "https://")
+	client.WithOCICredentials(host, "robot", "secret")(c)
+	_, err := New(secure.URL+"/"+testRepo, c).FetchVersions(context.Background(), testRepo)
+	if err == nil || plainHits != 0 || plainAuth != "" {
+		t.Errorf("err = %v, plain http requests = %d with Authorization %q; want refused", err, plainHits, plainAuth)
+	}
+	if c.HTTPClient.CheckRedirect != nil {
+		t.Error("the caller's http.Client was changed")
+	}
+}
+
+// A token service outage keeps its status rather than reading as refused
+// credentials.
+func TestTokenServiceOutage(t *testing.T) {
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer down.Close()
+	f := newFakeRegistry(t)
+	f.auth = "bearer"
+	f.realm = down.URL + "/token"
+	f.push("1.0.0", ociImage(t, "1.0.0"))
+	_, err := f.registry(t).FetchVersions(context.Background(), testRepo)
+	var httpErr *core.HTTPError
+	if !errors.As(err, &httpErr) || httpErr.StatusCode != http.StatusServiceUnavailable || errors.Is(err, ErrUnauthorized) {
+		t.Errorf("err = %v, want an *HTTPError with 503", err)
+	}
+}
+
+func TestMissingRequiredFields(t *testing.T) {
+	f := newFakeRegistry(t)
+	f.push("bare", manifestDoc{mediaType: MediaTypeOCIManifest, body: []byte(`{"schemaVersion":2}`)})
+	f.push("null-layers", manifestDoc{mediaType: MediaTypeOCIManifest,
+		body: []byte(`{"schemaVersion":2,"config":{"mediaType":"a","digest":"sha256:` + strings.Repeat("c", 64) + `","size":1},"layers":null}`)})
+	f.push("empty-index", manifestDoc{mediaType: MediaTypeOCIIndex, body: []byte(`{"schemaVersion":2,"mediaType":"` + MediaTypeOCIIndex + `"}`)})
+	f.push("no-config", manifestDoc{mediaType: MediaTypeDockerManifest, body: []byte(`{"schemaVersion":2,"layers":[]}`)})
+	f.push("empty-layers", manifestDoc{mediaType: MediaTypeOCIManifest,
+		body: []byte(`{"schemaVersion":2,"config":{"mediaType":"a","digest":"sha256:` + strings.Repeat("c", 64) + `","size":1},"layers":[]}`)})
+	f.push("index-no-entries", manifestDoc{mediaType: MediaTypeOCIIndex, body: []byte(`{"schemaVersion":2,"manifests":[]}`)})
+	reg := f.registry(t)
+	for _, tag := range []string{"bare", "null-layers", "empty-index", "no-config"} {
+		if _, err := reg.FetchVersion(context.Background(), testRepo, tag); !errors.Is(err, ErrMalformed) {
+			t.Errorf("%s: err = %v, want ErrMalformed", tag, err)
+		}
+	}
+	for _, tag := range []string{"empty-layers", "index-no-entries"} {
+		if _, err := reg.FetchVersion(context.Background(), testRepo, tag); err != nil {
+			t.Errorf("%s: %v", tag, err)
+		}
+	}
+}
+
+func TestConfigErrorsHideSecrets(t *testing.T) {
+	for _, raw := range []string{
+		"https://robot:s3cret@ghcr.io/acme/widget",
+		"https://ghcr.io/acme/widget?token=s3cret",
+		"https://ghcr.io/acme/widget#s3cret",
+		"https://robot:s3cret@[::1",
+		"ftp://robot:s3cret@ghcr.io/acme/widget",
+	} {
+		_, err := New(raw, nil).FetchVersions(context.Background(), "widget")
+		if !errors.Is(err, ErrInvalidConfig) || strings.Contains(err.Error(), "s3cret") || strings.Contains(err.Error(), "robot") {
+			t.Errorf("%s: err = %v", raw, err)
+		}
+	}
+}
+
+func TestFirstTagsPageIsBounded(t *testing.T) {
+	f := newFakeRegistry(t)
+	f.push("1.0.0", ociImage(t, "1.0.0"))
+	if _, err := f.registry(t).FetchVersions(context.Background(), testRepo); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.tagsQueries) == 0 || f.tagsQueries[0] != "n=100" {
+		t.Errorf("tags/list queries = %q, want the first to ask for n=100", f.tagsQueries)
+	}
+}
+
+// A PURL from an http registry reads back through the public helper.
+func TestHTTPRegistryPURLRoundTrip(t *testing.T) {
+	f := newFakeRegistry(t)
+	digest := f.push("1.0.0", ociImage(t, "1.0.0"))
+	p := f.registry(t).URLs().PURL("widget", digest)
+	if !strings.Contains(p, "repository_url=http:%2F%2F") {
+		t.Fatalf("PURL %q drops the http scheme", p)
+	}
+	v, err := core.FetchVersionFromPURL(context.Background(), p, nil)
+	if err != nil || v.Number != digest {
+		t.Errorf("FetchVersionFromPURL(%s) = %+v, %v", p, v, err)
 	}
 }
 
