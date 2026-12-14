@@ -254,7 +254,7 @@ func (c *Client) open(ctx context.Context, method, url string, headers http.Head
 	var lastErr error
 	var lastHeaders http.Header
 
-	for attempt := 0; attempt <= c.MaxRetries; attempt++ {
+	for attempt := 0; attempt <= max(c.MaxRetries, 0); attempt++ {
 		if attempt > 0 {
 			delay := c.BaseDelay * time.Duration(math.Pow(backoffBase, float64(attempt-1)))
 			jitter := time.Duration(float64(delay) * (rand.Float64() * jitterFactor))
