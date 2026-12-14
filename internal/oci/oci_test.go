@@ -526,12 +526,21 @@ func TestPaginatedTags(t *testing.T) {
 }
 
 func TestNextLinkStaysOnRegistry(t *testing.T) {
-	r := &Registry{}
+	r := &Registry{baseURL: "https://reg.example", host: "reg.example"}
+	page, _ := url.Parse("https://reg.example/v2/a/tags/list")
+	moved, _ := url.Parse("https://reg.example/v2/mirror/tags/list")
+	if got, _ := r.nextLink(moved, []string{`<list?last=m>; rel="next"`}); got != "https://reg.example/v2/mirror/tags/list?last=m" {
+		t.Errorf("relative link after a redirect resolved to %q", got)
+	}
 	for _, tt := range []struct {
 		links []string
 		want  string
 		err   bool
 	}{
+		{[]string{"</v2/a/tags/list?last=t>; rel=\t\"next\""}, "https://reg.example/v2/a/tags/list?last=t", false},
+		{[]string{`</v2/a/tags/list?last=f>; rel="next"; rel="prev"`}, "https://reg.example/v2/a/tags/list?last=f", false},
+		{[]string{`</v2/a/tags/list?last=f>; rel="prev"; rel="next"`}, "", false},
+		{[]string{`<http://reg.example/v2/a/tags/list>; rel="next"`}, "", true},
 		{[]string{`</v2/a/tags/list?last=x>; rel="next"`}, "https://reg.example/v2/a/tags/list?last=x", false},
 		{[]string{`<https://reg.example/v2/a/tags/list?last=y>; rel=next`}, "https://reg.example/v2/a/tags/list?last=y", false},
 		{[]string{`<https://other.example/v2/a/tags/list>; rel="next"`}, "", true},
@@ -540,7 +549,7 @@ func TestNextLinkStaysOnRegistry(t *testing.T) {
 		{[]string{`</v2/a/tags/list?p=1>; rel="prev", </v2/a/tags/list?p=3>; title="x, y"; rel="next"`}, "https://reg.example/v2/a/tags/list?p=3", false},
 		{nil, "", false},
 	} {
-		got, err := r.nextLink("https://reg.example/v2/a/tags/list", tt.links)
+		got, err := r.nextLink(page, tt.links)
 		if got != tt.want || (err != nil) != tt.err {
 			t.Errorf("nextLink(%q) = %q, %v", tt.links, got, err)
 		}
@@ -1107,6 +1116,99 @@ func TestListingByteLimit(t *testing.T) {
 	}
 }
 
+// A retry that fails for another reason than 401 leaves the credential
+// already kept in place.
+func TestFailedRetryKeepsCredential(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "Basic old" {
+			w.Header().Set("WWW-Authenticate", `Basic realm="reg"`)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+	c := core.DefaultClient()
+	c.MaxRetries = 0
+	client.WithOCICredentials(strings.TrimPrefix(srv.URL, "http://"), "robot", "secret")(c)
+	reg := New(srv.URL+"/"+testRepo, c)
+	reg.keep("Basic old")
+	if _, err := reg.FetchVersions(context.Background(), testRepo); err == nil {
+		t.Fatal("want the 503")
+	}
+	if got := reg.authorization(); got != "Basic old" {
+		t.Errorf("kept %q after a failed retry", got)
+	}
+}
+
+// A 404 from the token service is not a missing repository or tag.
+func TestTokenServiceNotFound(t *testing.T) {
+	gone := httptest.NewServer(http.NotFoundHandler())
+	defer gone.Close()
+	f := newFakeRegistry(t)
+	f.auth = "bearer"
+	f.realm = gone.URL + "/token"
+	f.push("1.0.0", ociImage(t, "1.0.0"))
+	reg := f.registry(t)
+	var notFound *core.NotFoundError
+	var httpErr *core.HTTPError
+	_, err := reg.FetchVersions(context.Background(), testRepo)
+	if errors.As(err, &notFound) || !errors.Is(err, ErrTokenService) || !errors.As(err, &httpErr) || httpErr.StatusCode != http.StatusNotFound {
+		t.Errorf("FetchVersions err = %v, want ErrTokenService wrapping a 404", err)
+	}
+	if _, err := reg.FetchVersion(context.Background(), testRepo, "1.0.0"); errors.As(err, &notFound) || !errors.Is(err, ErrTokenService) {
+		t.Errorf("FetchVersion err = %v, want ErrTokenService", err)
+	}
+}
+
+// After tags/list is redirected, a relative next link resolves against the
+// page that answered.
+func TestNextLinkAfterRedirect(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v2/"+testRepo+"/tags/list" && r.URL.Query().Get("last") == "":
+			http.Redirect(w, r, "/v2/mirror/tags/list", http.StatusFound)
+		case r.URL.Path == "/v2/"+testRepo+"/tags/list":
+			_, _ = w.Write([]byte(`{"tags":["wrong"]}`))
+		case r.URL.Query().Get("last") == "a":
+			_, _ = w.Write([]byte(`{"tags":["b"]}`))
+		default:
+			w.Header().Set("Link", `<list?last=a>; rel="next"`)
+			_, _ = w.Write([]byte(`{"tags":["a"]}`))
+		}
+	}))
+	defer srv.Close()
+	tags, err := New(srv.URL+"/"+testRepo, nil).listTags(context.Background())
+	if err != nil || !reflect.DeepEqual(tags, []string{"a", "b"}) {
+		t.Errorf("tags = %q, %v; want [a b]", tags, err)
+	}
+}
+
+// A challenge from another host, reached by a redirect, is not answered with
+// the registry's credentials.
+func TestChallengeAfterRedirectRefused(t *testing.T) {
+	var authSeen int
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			authSeen++
+		}
+		w.Header().Set("WWW-Authenticate", `Basic realm="other"`)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer other.Close()
+	reg := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+r.URL.RequestURI(), http.StatusFound)
+	}))
+	defer reg.Close()
+	c := core.DefaultClient()
+	c.MaxRetries = 0
+	client.WithOCICredentials(strings.TrimPrefix(reg.URL, "http://"), "robot", "secret")(c)
+	_, err := New(reg.URL+"/"+testRepo, c).FetchVersions(context.Background(), testRepo)
+	if !errors.Is(err, ErrUnauthorized) || authSeen != 0 {
+		t.Errorf("err = %v, requests with Authorization to the other host = %d", err, authSeen)
+	}
+}
+
 // A token service outage keeps its status rather than reading as refused
 // credentials.
 func TestTokenServiceOutage(t *testing.T) {
@@ -1135,13 +1237,27 @@ func TestMissingRequiredFields(t *testing.T) {
 	f.push("empty-layers", manifestDoc{mediaType: MediaTypeOCIManifest,
 		body: []byte(`{"schemaVersion":2,"config":{"mediaType":"a","digest":"sha256:` + strings.Repeat("c", 64) + `","size":1},"layers":[]}`)})
 	f.push("index-no-entries", manifestDoc{mediaType: MediaTypeOCIIndex, body: []byte(`{"schemaVersion":2,"manifests":[]}`)})
+	cfg := `{"mediaType":"a","digest":"sha256:` + strings.Repeat("c", 64) + `","size":1}`
+	for tag, body := range map[string]string{
+		"shadowed-config": `{"schemaVersion":2,"config":` + cfg + `,"Config":null,"layers":[]}`,
+		"shadowed-layers": `{"schemaVersion":2,"config":` + cfg + `,"layers":[],"Layers":null}`,
+		"null-layer":      `{"schemaVersion":2,"config":` + cfg + `,"layers":[null]}`,
+		"empty-layer":     `{"schemaVersion":2,"config":` + cfg + `,"layers":[{}]}`,
+		"sizeless-config": `{"schemaVersion":2,"config":{"mediaType":"a","digest":"sha256:` + strings.Repeat("c", 64) + `"},"layers":[]}`,
+		"bad-subject":     `{"schemaVersion":2,"config":` + cfg + `,"layers":[],"subject":{"mediaType":"a","size":1}}`,
+		"zero-size-layer": `{"schemaVersion":2,"config":` + cfg + `,"layers":[{"mediaType":"a","digest":"sha256:` + strings.Repeat("d", 64) + `","size":0}]}`,
+	} {
+		f.push(tag, manifestDoc{mediaType: MediaTypeOCIManifest, body: []byte(body)})
+	}
+	f.push("null-entry", manifestDoc{mediaType: MediaTypeOCIIndex, body: []byte(`{"schemaVersion":2,"manifests":[null]}`)})
 	reg := f.registry(t)
-	for _, tag := range []string{"bare", "null-layers", "empty-index", "no-config"} {
+	for _, tag := range []string{"bare", "null-layers", "empty-index", "no-config", "shadowed-config", "shadowed-layers",
+		"null-layer", "empty-layer", "sizeless-config", "bad-subject", "null-entry"} {
 		if _, err := reg.FetchVersion(context.Background(), testRepo, tag); !errors.Is(err, ErrMalformed) {
 			t.Errorf("%s: err = %v, want ErrMalformed", tag, err)
 		}
 	}
-	for _, tag := range []string{"empty-layers", "index-no-entries"} {
+	for _, tag := range []string{"empty-layers", "index-no-entries", "zero-size-layer"} {
 		if _, err := reg.FetchVersion(context.Background(), testRepo, tag); err != nil {
 			t.Errorf("%s: %v", tag, err)
 		}

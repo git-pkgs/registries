@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash"
 	"mime"
@@ -41,6 +42,10 @@ var (
 	tagPattern = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$`)
 	// digestPattern accepts the digest algorithms the client can verify.
 	digestPattern = regexp.MustCompile(`^(sha256:[a-f0-9]{64}|sha512:[a-f0-9]{128})$`)
+	// descriptorDigestPattern is the image spec's digest grammar. A
+	// descriptor may name content with an algorithm the client does not
+	// verify.
+	descriptorDigestPattern = regexp.MustCompile(`^[a-z0-9]+([+._-][a-z0-9]+)*:[a-zA-Z0-9=_-]+$`)
 )
 
 // manifest holds the fields of an image manifest and an image index; a
@@ -66,6 +71,40 @@ type descriptor struct {
 	Data         string            `json:"data,omitempty"`
 	Platform     *platform         `json:"platform,omitempty"`
 	ArtifactType string            `json:"artifactType,omitempty"`
+
+	sized bool // size was present in the document
+}
+
+// UnmarshalJSON notes whether size was present, so a missing size is told
+// apart from a size of zero.
+func (d *descriptor) UnmarshalJSON(b []byte) error {
+	type plain descriptor
+	var raw struct {
+		plain
+		Size *int64 `json:"size"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	*d = descriptor(raw.plain)
+	if raw.Size != nil {
+		d.Size, d.sized = *raw.Size, true
+	}
+	return nil
+}
+
+// check reports a descriptor that does not name content: it needs a media
+// type, a digest and a size.
+func (d *descriptor) check(field string) error {
+	switch {
+	case d.MediaType == "":
+		return fmt.Errorf("%s has no mediaType", field)
+	case !descriptorDigestPattern.MatchString(d.Digest):
+		return fmt.Errorf("%s has digest %q", field, d.Digest)
+	case !d.sized || d.Size < 0:
+		return fmt.Errorf("%s has no valid size", field)
+	}
+	return nil
 }
 
 type platform struct {
@@ -124,27 +163,44 @@ func parseManifest(body []byte, contentType, headerDigest, ref string) (*fetched
 	if m.MediaType != "" && m.MediaType != mediaType {
 		return nil, fmt.Errorf("%w: %s is served as %q but declares %q", ErrUnexpectedMediaType, ref, mediaType, m.MediaType)
 	}
-	if err := checkRequired(body, mediaType); err != nil {
+	if err := checkFields(&m, mediaType); err != nil {
 		return nil, fmt.Errorf("%w: %s %w", ErrMalformed, ref, err)
 	}
 	return &fetched{digest: digest, mediaType: mediaType, manifest: m, size: len(body)}, nil
 }
 
-// checkRequired checks that a manifest has config and layers. An index
-// must have manifests. An empty array is present; an absent or null field
-// is not.
-func checkRequired(body []byte, mediaType string) error {
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(body, &fields); err != nil {
-		return err
-	}
-	required := []string{"config", "layers"}
+// checkFields checks the decoded manifest, the values metadata is built
+// from: a manifest needs config and layers, an index needs manifests. An
+// empty array is present; an absent or null field is not. Every
+// descriptor present must name content.
+func checkFields(m *manifest, mediaType string) error {
 	if mediaType == MediaTypeOCIIndex || mediaType == MediaTypeDockerManifestList {
-		required = []string{"manifests"}
+		if m.Manifests == nil {
+			return errors.New("has no manifests")
+		}
+	} else {
+		if m.Config == nil {
+			return errors.New("has no config")
+		}
+		if m.Layers == nil {
+			return errors.New("has no layers")
+		}
 	}
-	for _, name := range required {
-		if raw, ok := fields[name]; !ok || string(raw) == "null" {
-			return fmt.Errorf("has no %s", name)
+	if m.Config != nil {
+		if err := m.Config.check("config"); err != nil {
+			return err
+		}
+	}
+	if m.Subject != nil {
+		if err := m.Subject.check("subject"); err != nil {
+			return err
+		}
+	}
+	for name, list := range map[string][]descriptor{"layers": m.Layers, "manifests": m.Manifests} {
+		for i := range list {
+			if err := list[i].check(fmt.Sprintf("%s[%d]", name, i)); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

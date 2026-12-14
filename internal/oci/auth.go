@@ -14,29 +14,53 @@ import (
 )
 
 // get requests url with the given Accept values. A 401 with a Bearer or
-// Basic challenge is answered once. The Authorization it earns is kept for
-// later requests.
-func (r *Registry) get(ctx context.Context, rawURL string, accept []string) ([]byte, http.Header, error) {
+// Basic challenge is answered once, if the registry itself sent it. The
+// Authorization it earns is kept for later requests. The URL returned is
+// the one that answered, after any redirects.
+func (r *Registry) get(ctx context.Context, rawURL string, accept []string) ([]byte, http.Header, *url.URL, error) {
 	headers := http.Header{"Accept": accept}
 	if auth := r.authorization(); auth != "" {
 		headers.Set("Authorization", auth)
 	}
-	body, respHeaders, err := r.client.GetBodyWithHeaders(ctx, rawURL, headers)
+	body, respHeaders, final, err := r.fetch(ctx, rawURL, headers)
 	if !isStatus(err, http.StatusUnauthorized) {
-		return body, respHeaders, err
+		return body, respHeaders, final, err
+	}
+	if !r.sameOrigin(final) {
+		return nil, respHeaders, final, fmt.Errorf("%w: the challenge came from %s after a redirect, not from %s", ErrUnauthorized, final.Host, r.host)
 	}
 	auth, authErr := r.authorize(ctx, respHeaders.Values("WWW-Authenticate"))
 	if authErr != nil {
-		return nil, respHeaders, authErr
+		return nil, respHeaders, final, authErr
 	}
 	headers.Set("Authorization", auth)
-	body, respHeaders, err = r.client.GetBodyWithHeaders(ctx, rawURL, headers)
+	body, respHeaders, final, err = r.fetch(ctx, rawURL, headers)
 	if isStatus(err, http.StatusUnauthorized) {
-		return nil, respHeaders, fmt.Errorf("%w: %s refused the credentials it asked for", ErrUnauthorized, r.host)
+		return nil, respHeaders, final, fmt.Errorf("%w: %s refused the credentials it asked for", ErrUnauthorized, r.host)
 	}
-	// Kept only once the registry has accepted it.
-	r.keep(auth)
-	return body, respHeaders, err
+	// Kept only once the registry has answered with it: a success, or a
+	// 404 for content that is missing.
+	if err == nil || isStatus(err, http.StatusNotFound) {
+		r.keep(auth)
+	}
+	return body, respHeaders, final, err
+}
+
+// fetch makes one request and reports the URL of the response that
+// answered it, which recordURL notes as redirects are followed.
+func (r *Registry) fetch(ctx context.Context, rawURL string, headers http.Header) ([]byte, http.Header, *url.URL, error) {
+	holder := &urlHolder{}
+	body, respHeaders, err := r.client.GetBodyWithHeaders(context.WithValue(ctx, responseURLKey{}, holder), rawURL, headers)
+	final := holder.url
+	if final == nil {
+		final, _ = url.Parse(rawURL)
+	}
+	return body, respHeaders, final, err
+}
+
+// sameOrigin reports whether u has the registry's scheme and host.
+func (r *Registry) sameOrigin(u *url.URL) bool {
+	return u != nil && strings.EqualFold(u.Scheme+"://"+u.Host, r.baseURL)
 }
 
 func (r *Registry) authorization() string {
@@ -115,8 +139,9 @@ func (r *Registry) fetchToken(ctx context.Context, params map[string]string) (st
 		if isStatus(err, http.StatusUnauthorized) || isStatus(err, http.StatusForbidden) {
 			return "", fmt.Errorf("%w: token service %s refused the request", ErrUnauthorized, realm.Host)
 		}
-		// An outage or rate limit stays an *HTTPError or *RateLimitError.
-		return "", fmt.Errorf("token service %s: %w", realm.Host, err)
+		// An outage or rate limit stays an *HTTPError or *RateLimitError,
+		// marked so its status is not read as the registry's.
+		return "", fmt.Errorf("%w: %s: %w", ErrTokenService, realm.Host, err)
 	}
 	token := resp.Token
 	if token == "" {
@@ -228,22 +253,18 @@ func readParamValue(field string, i int) (string, int) {
 	return strings.TrimSpace(field[start:i]), i
 }
 
-// nextLink returns the next page from a Link header, resolved against the
-// current page. A next page on another host is an error, so a registry
-// cannot point the client elsewhere.
-func (r *Registry) nextLink(current string, fields []string) (string, error) {
+// nextLink returns the next page from a Link header, resolved against page,
+// the URL that served the current page. A next page off the registry's
+// origin is an error, so a registry cannot point the client elsewhere.
+func (r *Registry) nextLink(page *url.URL, fields []string) (string, error) {
 	for _, field := range fields {
 		for _, l := range parseLinks(field) {
 			if !hasRelNext(l.params) {
 				continue
 			}
-			base, err := url.Parse(current)
-			if err != nil {
-				return "", err
-			}
-			next, err := base.Parse(l.target)
-			if err != nil || next.Scheme != base.Scheme || !strings.EqualFold(next.Host, base.Host) {
-				return "", fmt.Errorf("%w: tags/list next page %q leaves %s", ErrMalformed, l.target, base.Host)
+			next, err := page.Parse(l.target)
+			if err != nil || !r.sameOrigin(next) {
+				return "", fmt.Errorf("%w: tags/list next page %q leaves %s", ErrMalformed, l.target, r.host)
 			}
 			return next.String(), nil
 		}
@@ -257,7 +278,8 @@ type link struct {
 }
 
 // parseLinks reads a Link field: <target> entries with ;-separated
-// parameters, split at commas outside the target and quoted values.
+// parameters, split at commas outside the target and quoted values. A
+// repeated parameter keeps its first value, as RFC 8288 asks for rel.
 func parseLinks(field string) []link {
 	var out []link
 	for i := 0; i < len(field); {
@@ -286,7 +308,7 @@ func parseLinks(field string) []link {
 			value := ""
 			if i < len(field) && field[i] == '=' {
 				i++
-				for i < len(field) && field[i] == ' ' {
+				for i < len(field) && (field[i] == ' ' || field[i] == '\t') {
 					i++
 				}
 				if i < len(field) && field[i] == '"' {
@@ -299,7 +321,9 @@ func parseLinks(field string) []link {
 					value = strings.TrimSpace(field[start:i])
 				}
 			}
-			l.params[name] = value
+			if _, seen := l.params[name]; !seen {
+				l.params[name] = value
+			}
 		}
 		out = append(out, l)
 	}
@@ -313,6 +337,12 @@ func hasRelNext(params map[string]string) bool {
 		}
 	}
 	return false
+}
+
+// registryNotFound reports a 404 from the registry itself, not from its
+// token service.
+func registryNotFound(err error) bool {
+	return isStatus(err, http.StatusNotFound) && !errors.Is(err, ErrTokenService)
 }
 
 func isStatus(err error, status int) bool {

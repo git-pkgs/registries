@@ -71,6 +71,9 @@ var (
 	// ErrUnauthorized is returned when the registry's authentication
 	// challenge cannot be answered.
 	ErrUnauthorized = errors.New("OCI registry authorization failed")
+	// ErrTokenService marks a failed request to a registry's token service.
+	// The *HTTPError or *RateLimitError it wraps stays inspectable.
+	ErrTokenService = errors.New("OCI token service request failed")
 	// ErrTooLarge is returned when a repository lists more tags, or its
 	// manifests add up to more bytes, than one listing will resolve.
 	ErrTooLarge = errors.New("OCI repository is too large to list")
@@ -119,7 +122,7 @@ func New(baseURL string, c *core.Client) *Registry {
 	if c == nil {
 		c = core.DefaultClient()
 	}
-	r := &Registry{client: withoutAuthDowngrade(c), tagLimit: maxTags, byteLimit: maxListingBytes}
+	r := &Registry{client: registryClient(c), tagLimit: maxTags, byteLimit: maxListingBytes}
 	r.configErr = r.configure(baseURL)
 	if r.configErr == nil {
 		for _, host := range []string{r.host, r.purlHost} {
@@ -133,16 +136,18 @@ func New(baseURL string, c *core.Client) *Registry {
 	return r
 }
 
-// withoutAuthDowngrade returns a copy of c whose redirects refuse to move a
-// request carrying Authorization from https to http. net/http keeps the
+// registryClient returns a copy of c whose transport notes each request's
+// URL for fetch. Its redirects refuse to move a request carrying
+// Authorization from https to http. net/http keeps the
 // header on a redirect to the same host whatever the scheme. Each hop is
 // checked against the one before it, using the headers net/http is about
 // to send.
-func withoutAuthDowngrade(c *core.Client) *core.Client {
+func registryClient(c *core.Client) *core.Client {
 	if c.HTTPClient == nil {
 		return c
 	}
 	hc := *c.HTTPClient
+	hc.Transport = recordURL{next: hc.Transport}
 	policy := hc.CheckRedirect
 	hc.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		previous := via[len(via)-1]
@@ -160,6 +165,27 @@ func withoutAuthDowngrade(c *core.Client) *core.Client {
 	copied := *c
 	copied.HTTPClient = &hc
 	return &copied
+}
+
+type responseURLKey struct{}
+
+// urlHolder receives the URL of each request made under its context. The
+// last one is the URL that answered.
+type urlHolder struct{ url *url.URL }
+
+// recordURL stores each request's URL in the urlHolder its context
+// carries, redirects included.
+type recordURL struct{ next http.RoundTripper }
+
+func (t recordURL) RoundTrip(req *http.Request) (*http.Response, error) {
+	if holder, ok := req.Context().Value(responseURLKey{}).(*urlHolder); ok {
+		holder.url = req.URL
+	}
+	next := t.next
+	if next == nil {
+		next = http.DefaultTransport
+	}
+	return next.RoundTrip(req)
 }
 
 func (r *Registry) configure(baseURL string) error {
@@ -244,8 +270,8 @@ func (r *Registry) listTags(ctx context.Context) ([]string, error) {
 		if page >= core.MaxPages {
 			return nil, fmt.Errorf("%w: %s tags/list", core.ErrTooManyPages, r.repository)
 		}
-		body, headers, err := r.get(ctx, next, []string{"application/json"})
-		if isStatus(err, http.StatusNotFound) {
+		body, headers, page, err := r.get(ctx, next, []string{"application/json"})
+		if registryNotFound(err) {
 			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: r.repository}
 		}
 		if err != nil {
@@ -269,7 +295,7 @@ func (r *Registry) listTags(ctx context.Context) ([]string, error) {
 				return nil, fmt.Errorf("%w: %s lists more than %d tags", ErrTooLarge, r.repository, r.tagLimit)
 			}
 		}
-		if next, err = r.nextLink(next, headers.Values("Link")); err != nil {
+		if next, err = r.nextLink(page, headers.Values("Link")); err != nil {
 			return nil, err
 		}
 	}
@@ -281,8 +307,8 @@ func (r *Registry) fetchManifest(ctx context.Context, ref string) (*fetched, err
 	if !tagPattern.MatchString(ref) && !digestPattern.MatchString(ref) {
 		return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: r.repository, Version: ref}
 	}
-	body, headers, err := r.get(ctx, r.repoURL("/manifests/"+ref), acceptManifest)
-	if isStatus(err, http.StatusNotFound) {
+	body, headers, _, err := r.get(ctx, r.repoURL("/manifests/"+ref), acceptManifest)
+	if registryNotFound(err) {
 		return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: r.repository, Version: ref}
 	}
 	if err != nil {
