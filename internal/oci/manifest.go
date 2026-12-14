@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"hash"
 	"mime"
@@ -163,27 +162,32 @@ func parseManifest(body []byte, contentType, headerDigest, ref string) (*fetched
 	if m.MediaType != "" && m.MediaType != mediaType {
 		return nil, fmt.Errorf("%w: %s is served as %q but declares %q", ErrUnexpectedMediaType, ref, mediaType, m.MediaType)
 	}
-	if err := checkFields(&m, mediaType); err != nil {
+	if err := checkFields(body, &m, mediaType); err != nil {
 		return nil, fmt.Errorf("%w: %s %w", ErrMalformed, ref, err)
 	}
 	return &fetched{digest: digest, mediaType: mediaType, manifest: m, size: len(body)}, nil
 }
 
-// checkFields checks the decoded manifest, the values metadata is built
-// from: a manifest needs config and layers, an index needs manifests. An
-// empty array is present; an absent or null field is not. Every
+// checkFields checks that a manifest has config and layers and an index
+// has manifests. An empty array is present; an absent or null field is
+// not. Both the exact field names in body and the decoded values in m must
+// have them: Go decodes JSON names case-insensitively, so "Manifests" alone
+// would fill the field, while a later "Config":null would clear it. Every
 // descriptor present must name content.
-func checkFields(m *manifest, mediaType string) error {
+func checkFields(body []byte, m *manifest, mediaType string) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(body, &fields); err != nil {
+		return err
+	}
+	required := []string{"config", "layers"}
+	decoded := []bool{m.Config != nil, m.Layers != nil}
 	if mediaType == MediaTypeOCIIndex || mediaType == MediaTypeDockerManifestList {
-		if m.Manifests == nil {
-			return errors.New("has no manifests")
-		}
-	} else {
-		if m.Config == nil {
-			return errors.New("has no config")
-		}
-		if m.Layers == nil {
-			return errors.New("has no layers")
+		required = []string{"manifests"}
+		decoded = []bool{m.Manifests != nil}
+	}
+	for i, name := range required {
+		if raw, ok := fields[name]; !ok || string(raw) == "null" || !decoded[i] {
+			return fmt.Errorf("has no %s", name)
 		}
 	}
 	if m.Config != nil {

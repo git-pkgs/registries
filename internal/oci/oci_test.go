@@ -1250,9 +1250,14 @@ func TestMissingRequiredFields(t *testing.T) {
 		f.push(tag, manifestDoc{mediaType: MediaTypeOCIManifest, body: []byte(body)})
 	}
 	f.push("null-entry", manifestDoc{mediaType: MediaTypeOCIIndex, body: []byte(`{"schemaVersion":2,"manifests":[null]}`)})
+	// Case variants alone fill the decoded field but are not the field.
+	f.push("variant-manifests", manifestDoc{mediaType: MediaTypeOCIIndex, body: []byte(`{"schemaVersion":2,"Manifests":[]}`)})
+	f.push("variant-config", manifestDoc{mediaType: MediaTypeOCIManifest, body: []byte(`{"schemaVersion":2,"Config":` + cfg + `,"layers":[]}`)})
+	f.push("variant-layers", manifestDoc{mediaType: MediaTypeOCIManifest, body: []byte(`{"schemaVersion":2,"config":` + cfg + `,"LAYERS":[]}`)})
 	reg := f.registry(t)
 	for _, tag := range []string{"bare", "null-layers", "empty-index", "no-config", "shadowed-config", "shadowed-layers",
-		"null-layer", "empty-layer", "sizeless-config", "bad-subject", "null-entry"} {
+		"null-layer", "empty-layer", "sizeless-config", "bad-subject", "null-entry",
+		"variant-manifests", "variant-config", "variant-layers"} {
 		if _, err := reg.FetchVersion(context.Background(), testRepo, tag); !errors.Is(err, ErrMalformed) {
 			t.Errorf("%s: err = %v, want ErrMalformed", tag, err)
 		}
