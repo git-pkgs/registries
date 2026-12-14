@@ -944,10 +944,10 @@ func TestCredentialsAllowed(t *testing.T) {
 		{"http://[::1]:5000/a/b", "http://[::1]:5000/token", true},
 		{"http://localhost:5000/a/b", "http://auth.example/token", false},
 		{"http://localhost:5000/a/b", "https://auth.example/token", true},
-		// A remote registry over plain HTTP gets no credentials, even on its
-		// own host.
+		// A remote registry over plain HTTP gets no credentials for any
+		// realm: its challenge could have been rewritten on the way.
 		{"http://reg.internal:5000/a/b", "http://reg.internal:5000/token", false},
-		{"http://reg.internal:5000/a/b", "https://auth.example/token", true},
+		{"http://reg.internal:5000/a/b", "https://auth.example/token", false},
 	} {
 		realm, _ := url.Parse(tt.realm)
 		if got := New(tt.registry, nil).credentialsAllowed(realm); got != tt.want {
@@ -1047,6 +1047,63 @@ func TestBasicOverPlainHTTPOnlyToLoopback(t *testing.T) {
 		if !tt.allowed && auth != "" {
 			t.Errorf("%s: built Authorization %q", tt.url, auth)
 		}
+	}
+}
+
+// A plain HTTP remote registry whose challenge names an HTTPS realm gets an
+// anonymous token request: the realm may come from someone on the path.
+func TestRewrittenRealmGetsNoCredentials(t *testing.T) {
+	var gotAuth string
+	var hits int
+	realm := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		gotAuth = r.Header.Get("Authorization")
+		_, _ = w.Write([]byte(`{"token":"anon"}`))
+	}))
+	defer realm.Close()
+	c := core.DefaultClient()
+	c.HTTPClient = realm.Client()
+	client.WithOCICredentials("reg.internal:5000", "robot", "secret")(c)
+	reg := New("http://reg.internal:5000/acme/widget", c)
+	token, err := reg.fetchToken(context.Background(), map[string]string{"realm": realm.URL + "/token"})
+	if err != nil || token != "anon" || hits != 1 || gotAuth != "" {
+		t.Errorf("token %q, err %v, requests %d, Authorization %q; want an anonymous request", token, err, hits, gotAuth)
+	}
+}
+
+func TestTagLimit(t *testing.T) {
+	f := newFakeRegistry(t)
+	f.pageSize = 2
+	for _, tag := range []string{"1", "2", "3", "4"} {
+		f.push(tag, ociImage(t, tag))
+	}
+	reg := f.registry(t)
+	reg.tagLimit = 4
+	if _, err := reg.FetchVersions(context.Background(), testRepo); err != nil {
+		t.Fatalf("at the limit: %v", err)
+	}
+	reg.tagLimit = 3
+	if _, err := reg.FetchVersions(context.Background(), testRepo); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("over the limit: err = %v, want ErrTooLarge", err)
+	}
+}
+
+func TestListingByteLimit(t *testing.T) {
+	f := newFakeRegistry(t)
+	size := 0
+	for _, tag := range []string{"1", "2", "3"} {
+		doc := ociImage(t, tag)
+		size += len(doc.body)
+		f.push(tag, doc)
+	}
+	reg := f.registry(t)
+	reg.byteLimit = size
+	if _, err := reg.FetchVersions(context.Background(), testRepo); err != nil {
+		t.Fatalf("at the limit: %v", err)
+	}
+	reg.byteLimit = size - 1
+	if _, err := reg.FetchVersions(context.Background(), testRepo); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("over the limit: err = %v, want ErrTooLarge", err)
 	}
 }
 

@@ -82,6 +82,7 @@ type fetched struct {
 	digest    string
 	mediaType string
 	manifest  manifest
+	size      int // bytes of the manifest document
 }
 
 // parseManifest checks a manifest response's media type and digest. ref is
@@ -126,11 +127,12 @@ func parseManifest(body []byte, contentType, headerDigest, ref string) (*fetched
 	if err := checkRequired(body, mediaType); err != nil {
 		return nil, fmt.Errorf("%w: %s %w", ErrMalformed, ref, err)
 	}
-	return &fetched{digest: digest, mediaType: mediaType, manifest: m}, nil
+	return &fetched{digest: digest, mediaType: mediaType, manifest: m, size: len(body)}, nil
 }
 
 // checkRequired checks that a manifest has config and layers. An index
-// must have manifests. An empty array is present; an absent or null field is not.
+// must have manifests. An empty array is present; an absent or null field
+// is not.
 func checkRequired(body []byte, mediaType string) error {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(body, &fields); err != nil {

@@ -70,7 +70,7 @@ func (r *Registry) authorize(ctx context.Context, headers []string) (string, err
 		return "Bearer " + token, nil
 	}
 	if basic && r.creds != nil {
-		if !strings.HasPrefix(r.baseURL, "https://") && !isLoopback(r.host) {
+		if !r.transportTrusted() {
 			return "", fmt.Errorf("%w: refusing to send credentials over plain HTTP to %s", ErrUnauthorized, r.host)
 		}
 		raw := r.creds.Username + ":" + r.creds.Password
@@ -128,14 +128,26 @@ func (r *Registry) fetchToken(ctx context.Context, params map[string]string) (st
 	return token, nil
 }
 
-// credentialsAllowed reports whether credentials may go to a token realm:
-// over HTTPS, or over plain HTTP only to a loopback registry configured
-// with http://, as a local test registry is.
+// transportTrusted reports whether the registry's own responses can be
+// trusted not to be rewritten on the way: it is HTTPS or a loopback
+// address. A plain HTTP challenge from anywhere else could name any realm.
+func (r *Registry) transportTrusted() bool {
+	return strings.HasPrefix(r.baseURL, "https://") || isLoopback(r.host)
+}
+
+// credentialsAllowed reports whether credentials may go to a token realm.
+// A registry reached over plain HTTP on a remote host gets an anonymous
+// token request for every realm, since its challenge may have been
+// rewritten. Otherwise the realm must be HTTPS, or the loopback registry's
+// own host over plain HTTP.
 func (r *Registry) credentialsAllowed(realm *url.URL) bool {
+	if !r.transportTrusted() {
+		return false
+	}
 	if realm.Scheme == "https" {
 		return true
 	}
-	return strings.HasPrefix(r.baseURL, "http://") && strings.EqualFold(realm.Host, r.host) && isLoopback(r.host)
+	return strings.HasPrefix(r.baseURL, "http://") && strings.EqualFold(realm.Host, r.host)
 }
 
 // isLoopback reports whether host, with an optional port, is localhost or a

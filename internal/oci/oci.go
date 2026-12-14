@@ -37,6 +37,11 @@ const (
 	tagsPageSize = 100
 	// maxRedirects matches net/http's default.
 	maxRedirects = 10
+	// maxTags caps the tags one FetchVersions resolves, since each costs a
+	// manifest request and the registry decides how many it lists.
+	maxTags = 1000
+	// maxListingBytes caps the manifest bytes one FetchVersions holds.
+	maxListingBytes = 64 << 20
 )
 
 // Standard OCI annotation keys mapped to the shared types.
@@ -66,6 +71,9 @@ var (
 	// ErrUnauthorized is returned when the registry's authentication
 	// challenge cannot be answered.
 	ErrUnauthorized = errors.New("OCI registry authorization failed")
+	// ErrTooLarge is returned when a repository lists more tags, or its
+	// manifests add up to more bytes, than one listing will resolve.
+	ErrTooLarge = errors.New("OCI repository is too large to list")
 )
 
 // repositoryPattern is the distribution spec's repository name grammar.
@@ -98,6 +106,11 @@ type Registry struct {
 	creds      *client.OCICredential
 	urls       *URLs
 
+	// tagLimit and byteLimit are maxTags and maxListingBytes; tests lower
+	// them.
+	tagLimit  int
+	byteLimit int
+
 	mu   sync.Mutex
 	auth string // Authorization earned from the last challenge
 }
@@ -106,7 +119,7 @@ func New(baseURL string, c *core.Client) *Registry {
 	if c == nil {
 		c = core.DefaultClient()
 	}
-	r := &Registry{client: withoutAuthDowngrade(c)}
+	r := &Registry{client: withoutAuthDowngrade(c), tagLimit: maxTags, byteLimit: maxListingBytes}
 	r.configErr = r.configure(baseURL)
 	if r.configErr == nil {
 		for _, host := range []string{r.host, r.purlHost} {
@@ -252,6 +265,9 @@ func (r *Registry) listTags(ctx context.Context) ([]string, error) {
 				seen[tag] = true
 				tags = append(tags, tag)
 			}
+			if len(tags) > r.tagLimit {
+				return nil, fmt.Errorf("%w: %s lists more than %d tags", ErrTooLarge, r.repository, r.tagLimit)
+			}
 		}
 		if next, err = r.nextLink(next, headers.Values("Link")); err != nil {
 			return nil, err
@@ -280,8 +296,12 @@ func (r *Registry) fetchManifest(ctx context.Context, ref string) (*fetched, err
 
 // resolveTags fetches each tag's manifest and groups the tags by digest,
 // in the order their first tag is listed. A tag deleted after the list was
-// read is left out.
+// read is left out. Once the manifests add up to more than byteLimit the
+// listing stops with ErrTooLarge.
 func (r *Registry) resolveTags(ctx context.Context, tags []string) ([]*fetched, map[string][]string, error) {
+	if len(tags) > r.tagLimit {
+		return nil, nil, fmt.Errorf("%w: %s lists more than %d tags", ErrTooLarge, r.repository, r.tagLimit)
+	}
 	results := make([]*fetched, len(tags))
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -289,35 +309,52 @@ func (r *Registry) resolveTags(ctx context.Context, tags []string) ([]*fetched, 
 		wg       sync.WaitGroup
 		mu       sync.Mutex
 		firstErr error
+		total    int
 	)
-	sem := make(chan struct{}, fetchConcurrency)
-	for i, tag := range tags {
+	fail := func(err error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if firstErr == nil {
+			firstErr = err
+			cancel()
+		}
+	}
+	work := make(chan int)
+	for range min(fetchConcurrency, len(tags)) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			select {
-			case sem <- struct{}{}:
-				defer func() { <-sem }()
-			case <-ctx.Done():
-				return
-			}
-			f, err := r.fetchManifest(ctx, tag)
-			var notFound *core.NotFoundError
-			if errors.As(err, &notFound) {
-				return
-			}
-			if err != nil {
-				mu.Lock()
-				if firstErr == nil {
-					firstErr = err
-					cancel()
+			for i := range work {
+				f, err := r.fetchManifest(ctx, tags[i])
+				var notFound *core.NotFoundError
+				if errors.As(err, &notFound) {
+					continue
 				}
+				if err != nil {
+					fail(err)
+					continue
+				}
+				mu.Lock()
+				total += f.size
+				over := total > r.byteLimit
 				mu.Unlock()
-				return
+				if over {
+					fail(fmt.Errorf("%w: %s manifests exceed %d bytes", ErrTooLarge, r.repository, r.byteLimit))
+					continue
+				}
+				results[i] = f
 			}
-			results[i] = f
 		}()
 	}
+send:
+	for i := range tags {
+		select {
+		case work <- i:
+		case <-ctx.Done():
+			break send
+		}
+	}
+	close(work)
 	wg.Wait()
 	if firstErr != nil {
 		return nil, nil, firstErr
