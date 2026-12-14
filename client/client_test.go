@@ -14,6 +14,18 @@ import (
 	"testing"
 )
 
+func TestNegativeMaxRetriesStillRequests(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+
+	body, err := NewClient(WithMaxRetries(-1)).GetBody(context.Background(), srv.URL)
+	if err != nil || string(body) != `{"ok":true}` {
+		t.Fatalf("body = %q, err = %v", body, err)
+	}
+}
+
 func TestGetBody(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
