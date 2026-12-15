@@ -137,11 +137,10 @@ func New(baseURL string, c *core.Client) *Registry {
 }
 
 // registryClient returns a copy of c whose transport notes each request's
-// URL for fetch. Its redirects refuse to move a request carrying
-// Authorization from https to http. net/http keeps the
-// header on a redirect to the same host whatever the scheme. Each hop is
-// checked against the one before it, using the headers net/http is about
-// to send.
+// URL for fetch. While a request carries Authorization, its redirects must
+// stay on the first request's scheme and host. net/http keeps the header on
+// a redirect to another port, another scheme or a subdomain of the same
+// hostname, so any of those is refused.
 func registryClient(c *core.Client) *core.Client {
 	if c.HTTPClient == nil {
 		return c
@@ -150,9 +149,11 @@ func registryClient(c *core.Client) *core.Client {
 	hc.Transport = recordURL{next: hc.Transport}
 	policy := hc.CheckRedirect
 	hc.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		previous := via[len(via)-1]
-		if req.URL.Scheme != "https" && previous.URL.Scheme == "https" && req.Header.Get("Authorization") != "" {
-			return fmt.Errorf("%w: refusing a redirect from https to %s with credentials", ErrUnauthorized, req.URL.Scheme)
+		first := via[0]
+		sameOrigin := strings.EqualFold(req.URL.Scheme, first.URL.Scheme) && strings.EqualFold(req.URL.Host, first.URL.Host)
+		if !sameOrigin && first.Header.Get("Authorization") != "" {
+			return fmt.Errorf("%w: refusing a redirect from %s://%s to %s://%s with credentials",
+				ErrUnauthorized, first.URL.Scheme, first.URL.Host, req.URL.Scheme, req.URL.Host)
 		}
 		if policy != nil {
 			return policy(req, via)
@@ -270,7 +271,7 @@ func (r *Registry) listTags(ctx context.Context) ([]string, error) {
 		if page >= core.MaxPages {
 			return nil, fmt.Errorf("%w: %s tags/list", core.ErrTooManyPages, r.repository)
 		}
-		body, headers, page, err := r.get(ctx, next, []string{"application/json"})
+		body, headers, pageURL, err := r.get(ctx, http.MethodGet, next, []string{"application/json"})
 		if registryNotFound(err) {
 			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: r.repository}
 		}
@@ -295,7 +296,7 @@ func (r *Registry) listTags(ctx context.Context) ([]string, error) {
 				return nil, fmt.Errorf("%w: %s lists more than %d tags", ErrTooLarge, r.repository, r.tagLimit)
 			}
 		}
-		if next, err = r.nextLink(page, headers.Values("Link")); err != nil {
+		if next, err = r.nextLink(pageURL, headers.Values("Link")); err != nil {
 			return nil, err
 		}
 	}
@@ -307,7 +308,7 @@ func (r *Registry) fetchManifest(ctx context.Context, ref string) (*fetched, err
 	if !tagPattern.MatchString(ref) && !digestPattern.MatchString(ref) {
 		return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: r.repository, Version: ref}
 	}
-	body, headers, _, err := r.get(ctx, r.repoURL("/manifests/"+ref), acceptManifest)
+	body, headers, _, err := r.get(ctx, http.MethodGet, r.repoURL("/manifests/"+ref), acceptManifest)
 	if registryNotFound(err) {
 		return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: r.repository, Version: ref}
 	}
@@ -320,60 +321,136 @@ func (r *Registry) fetchManifest(ctx context.Context, ref string) (*fetched, err
 	return parseManifest(body, headers.Get("Content-Type"), headers.Get("Docker-Content-Digest"), ref)
 }
 
-// resolveTags fetches each tag's manifest and groups the tags by digest,
-// in the order their first tag is listed. A tag deleted after the list was
-// read is left out. Once the manifests add up to more than byteLimit the
-// listing stops with ErrTooLarge.
+// resolveTags finds each tag's manifest and groups the tags by digest, in
+// the order their first tag is listed. Each tag is resolved with a HEAD,
+// which Docker Hub does not count as a pull, then each distinct digest is
+// fetched once. The GET by digest checks the bytes against the digest the
+// HEAD returned. A tag whose HEAD gives no usable Docker-Content-Digest is
+// fetched by tag. A tag deleted after the list was read is left out. Once
+// the manifests add up to more than byteLimit the listing stops with
+// ErrTooLarge.
 func (r *Registry) resolveTags(ctx context.Context, tags []string) ([]*fetched, map[string][]string, error) {
 	if len(tags) > r.tagLimit {
 		return nil, nil, fmt.Errorf("%w: %s lists more than %d tags", ErrTooLarge, r.repository, r.tagLimit)
 	}
-	results := make([]*fetched, len(tags))
+	const gone = "-"
+	digests := make([]string, len(tags))
+	err := r.parallel(ctx, len(tags), func(ctx context.Context, i int) error {
+		_, headers, _, err := r.get(ctx, http.MethodHead, r.repoURL("/manifests/"+tags[i]), acceptManifest)
+		if registryNotFound(err) {
+			digests[i] = gone
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if d := headers.Get("Docker-Content-Digest"); digestPattern.MatchString(d) {
+			digests[i] = d
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+
+	// One GET per distinct digest, plus one per tag the HEAD left unresolved.
+	var refs []string
+	queued := map[string]bool{}
+	for i, d := range digests {
+		ref := d
+		switch d {
+		case gone:
+			continue
+		case "":
+			ref = tags[i]
+		}
+		if !queued[ref] {
+			queued[ref] = true
+			refs = append(refs, ref)
+		}
+	}
+	results := make([]*fetched, len(refs))
+	var (
+		mu    sync.Mutex
+		total int
+	)
+	err = r.parallel(ctx, len(refs), func(ctx context.Context, i int) error {
+		f, err := r.fetchManifest(ctx, refs[i])
+		var notFound *core.NotFoundError
+		if errors.As(err, &notFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		mu.Lock()
+		total += f.size
+		over := total > r.byteLimit
+		mu.Unlock()
+		if over {
+			return fmt.Errorf("%w: %s manifests exceed %d bytes", ErrTooLarge, r.repository, r.byteLimit)
+		}
+		results[i] = f
+		return nil
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+
+	byRef := map[string]*fetched{}
+	for i, f := range results {
+		if f != nil {
+			byRef[refs[i]] = f
+		}
+	}
+	var order []*fetched
+	byDigest := map[string][]string{}
+	for i, tag := range tags {
+		ref := digests[i]
+		if ref == "" {
+			ref = tag
+		}
+		f := byRef[ref]
+		if f == nil {
+			continue
+		}
+		if _, ok := byDigest[f.digest]; !ok {
+			order = append(order, f)
+		}
+		byDigest[f.digest] = append(byDigest[f.digest], tag)
+	}
+	return order, byDigest, nil
+}
+
+// parallel runs fn for 0 to n-1 on up to fetchConcurrency workers. The
+// first error cancels the rest and is returned.
+func (r *Registry) parallel(ctx context.Context, n int, fn func(context.Context, int) error) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var (
 		wg       sync.WaitGroup
 		mu       sync.Mutex
 		firstErr error
-		total    int
 	)
-	fail := func(err error) {
-		mu.Lock()
-		defer mu.Unlock()
-		if firstErr == nil {
-			firstErr = err
-			cancel()
-		}
-	}
 	work := make(chan int)
-	for range min(fetchConcurrency, len(tags)) {
+	for range min(fetchConcurrency, n) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			for i := range work {
-				f, err := r.fetchManifest(ctx, tags[i])
-				var notFound *core.NotFoundError
-				if errors.As(err, &notFound) {
-					continue
+				if err := fn(ctx, i); err != nil {
+					mu.Lock()
+					if firstErr == nil {
+						firstErr = err
+						cancel()
+					}
+					mu.Unlock()
 				}
-				if err != nil {
-					fail(err)
-					continue
-				}
-				mu.Lock()
-				total += f.size
-				over := total > r.byteLimit
-				mu.Unlock()
-				if over {
-					fail(fmt.Errorf("%w: %s manifests exceed %d bytes", ErrTooLarge, r.repository, r.byteLimit))
-					continue
-				}
-				results[i] = f
 			}
 		}()
 	}
 send:
-	for i := range tags {
+	for i := range n {
 		select {
 		case work <- i:
 		case <-ctx.Done():
@@ -383,24 +460,9 @@ send:
 	close(work)
 	wg.Wait()
 	if firstErr != nil {
-		return nil, nil, firstErr
+		return firstErr
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, nil, err
-	}
-
-	var order []*fetched
-	byDigest := map[string][]string{}
-	for i, f := range results {
-		if f == nil {
-			continue
-		}
-		if _, ok := byDigest[f.digest]; !ok {
-			order = append(order, f)
-		}
-		byDigest[f.digest] = append(byDigest[f.digest], tags[i])
-	}
-	return order, byDigest, nil
+	return ctx.Err()
 }
 
 func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Version, error) {

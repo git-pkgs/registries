@@ -8,6 +8,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -18,6 +20,7 @@ import (
 
 	"github.com/git-pkgs/registries"
 	_ "github.com/git-pkgs/registries/all"
+	"github.com/git-pkgs/registries/internal/oci"
 )
 
 func TestSupportedEcosystems(t *testing.T) {
@@ -448,5 +451,32 @@ func TestALPMFromPURL(t *testing.T) {
 
 	if _, err := registries.FetchVersionFromPURL(context.Background(), "pkg:alpm/arch/pacman@7.1.0-4?arch=x86_64", nil); err == nil || !strings.Contains(err.Error(), "no registry URL configured") {
 		t.Errorf("missing URL err = %v", err)
+	}
+}
+
+// The oci errors are matchable through the public package.
+func TestOCIErrorsReExported(t *testing.T) {
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer down.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="`+down.URL+`/token",service="s"`)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	c := registries.DefaultClient()
+	c.MaxRetries = 0
+	reg, err := registries.New("oci", srv.URL+"/acme/widget", c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = reg.FetchVersions(context.Background(), "widget")
+	var httpErr *registries.HTTPError
+	if !errors.Is(err, registries.ErrTokenService) || !errors.As(err, &httpErr) || httpErr.StatusCode != http.StatusServiceUnavailable {
+		t.Errorf("err = %v, want ErrTokenService wrapping a 503", err)
+	}
+	if !errors.Is(fmt.Errorf("listing: %w", oci.ErrTooLarge), registries.ErrTooLarge) {
+		t.Error("registries.ErrTooLarge does not match oci.ErrTooLarge")
 	}
 }

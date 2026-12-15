@@ -13,16 +13,16 @@ import (
 	"github.com/git-pkgs/registries/internal/core"
 )
 
-// get requests url with the given Accept values. A 401 with a Bearer or
-// Basic challenge is answered once, if the registry itself sent it. The
-// Authorization it earns is kept for later requests. The URL returned is
-// the one that answered, after any redirects.
-func (r *Registry) get(ctx context.Context, rawURL string, accept []string) ([]byte, http.Header, *url.URL, error) {
+// get requests url with the given Accept values, by GET or HEAD. A 401
+// with a Bearer or Basic challenge is answered once, if the registry itself
+// sent it. The Authorization it earns is kept for later requests. The URL
+// returned is the one that answered, after any redirects.
+func (r *Registry) get(ctx context.Context, method, rawURL string, accept []string) ([]byte, http.Header, *url.URL, error) {
 	headers := http.Header{"Accept": accept}
 	if auth := r.authorization(); auth != "" {
 		headers.Set("Authorization", auth)
 	}
-	body, respHeaders, final, err := r.fetch(ctx, rawURL, headers)
+	body, respHeaders, final, err := r.fetch(ctx, method, rawURL, headers)
 	if !isStatus(err, http.StatusUnauthorized) {
 		return body, respHeaders, final, err
 	}
@@ -34,7 +34,7 @@ func (r *Registry) get(ctx context.Context, rawURL string, accept []string) ([]b
 		return nil, respHeaders, final, authErr
 	}
 	headers.Set("Authorization", auth)
-	body, respHeaders, final, err = r.fetch(ctx, rawURL, headers)
+	body, respHeaders, final, err = r.fetch(ctx, method, rawURL, headers)
 	if isStatus(err, http.StatusUnauthorized) {
 		return nil, respHeaders, final, fmt.Errorf("%w: %s refused the credentials it asked for", ErrUnauthorized, r.host)
 	}
@@ -48,9 +48,19 @@ func (r *Registry) get(ctx context.Context, rawURL string, accept []string) ([]b
 
 // fetch makes one request and reports the URL of the response that
 // answered it, which recordURL notes as redirects are followed.
-func (r *Registry) fetch(ctx context.Context, rawURL string, headers http.Header) ([]byte, http.Header, *url.URL, error) {
+func (r *Registry) fetch(ctx context.Context, method, rawURL string, headers http.Header) ([]byte, http.Header, *url.URL, error) {
 	holder := &urlHolder{}
-	body, respHeaders, err := r.client.GetBodyWithHeaders(context.WithValue(ctx, responseURLKey{}, holder), rawURL, headers)
+	ctx = context.WithValue(ctx, responseURLKey{}, holder)
+	var (
+		body        []byte
+		respHeaders http.Header
+		err         error
+	)
+	if method == http.MethodHead {
+		respHeaders, err = r.client.HeadWithHeaders(ctx, rawURL, headers)
+	} else {
+		body, respHeaders, err = r.client.GetBodyWithHeaders(ctx, rawURL, headers)
+	}
 	final := holder.url
 	if final == nil {
 		final, _ = url.Parse(rawURL)

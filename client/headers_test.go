@@ -111,3 +111,36 @@ func TestGetBodyWithHeadersUnauthorized(t *testing.T) {
 		t.Errorf("body = %q, headers = %#v, err = %v", body, headers, err)
 	}
 }
+
+func TestHeadWithHeaders(t *testing.T) {
+	attempts := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts++
+		if r.Method != http.MethodHead || r.Header.Get("Accept") != "application/vnd.oci.image.manifest.v1+json" {
+			t.Errorf("%s with Accept %q", r.Method, r.Header.Get("Accept"))
+		}
+		switch {
+		case attempts == 1:
+			w.WriteHeader(http.StatusServiceUnavailable)
+		case r.URL.Path == "/private":
+			w.Header().Set("WWW-Authenticate", `Bearer realm="https://auth.example.test/token"`)
+			w.WriteHeader(http.StatusUnauthorized)
+		default:
+			w.Header().Set("Docker-Content-Digest", "sha256:abc")
+		}
+	}))
+	defer server.Close()
+	c := DefaultClient()
+	c.MaxRetries = 1
+	c.BaseDelay = 0
+	accept := http.Header{"Accept": {"application/vnd.oci.image.manifest.v1+json"}}
+	headers, err := c.HeadWithHeaders(context.Background(), server.URL, accept)
+	if err != nil || headers.Get("Docker-Content-Digest") != "sha256:abc" || attempts != 2 {
+		t.Fatalf("headers = %#v, attempts = %d, err = %v", headers, attempts, err)
+	}
+	headers, err = c.HeadWithHeaders(context.Background(), server.URL+"/private", accept)
+	var httpErr *HTTPError
+	if !errors.As(err, &httpErr) || httpErr.StatusCode != http.StatusUnauthorized || headers.Get("WWW-Authenticate") == "" {
+		t.Errorf("headers = %#v, err = %v", headers, err)
+	}
+}

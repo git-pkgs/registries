@@ -77,6 +77,8 @@ type fakeRegistry struct {
 	mu            sync.Mutex
 	tokenRequests []*http.Request
 	tagsQueries   []string
+	// manifestRequests records each manifest request as "METHOD ref".
+	manifestRequests []string
 }
 
 func newFakeRegistry(t *testing.T) *fakeRegistry {
@@ -219,6 +221,7 @@ func (f *fakeRegistry) serveTags(w http.ResponseWriter, r *http.Request) {
 func (f *fakeRegistry) serveManifest(w http.ResponseWriter, r *http.Request, ref string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.manifestRequests = append(f.manifestRequests, r.Method+" "+ref)
 	if accept := r.Header.Values("Accept"); !reflect.DeepEqual(accept, acceptManifest) {
 		f.t.Errorf("manifest Accept = %q, want %q", accept, acceptManifest)
 	}
@@ -727,8 +730,17 @@ func TestDigestMismatch(t *testing.T) {
 	f.edit(func() { f.headerDigest["1.0.0"] = other })
 	reg := f.registry(t)
 
-	if _, err := reg.FetchVersions(context.Background(), testRepo); !errors.Is(err, ErrDigestMismatch) {
+	if _, err := reg.FetchVersion(context.Background(), testRepo, "1.0.0"); !errors.Is(err, ErrDigestMismatch) {
 		t.Errorf("wrong Docker-Content-Digest: err = %v, want ErrDigestMismatch", err)
+	}
+
+	// A listing fetches the digest a HEAD names then checks the bytes.
+	f.edit(func() {
+		delete(f.headerDigest, "1.0.0")
+		f.byDigest[other] = f.byDigest[digest]
+	})
+	if _, err := reg.FetchVersions(context.Background(), testRepo); !errors.Is(err, ErrDigestMismatch) {
+		t.Errorf("wrong bytes for a listed digest: err = %v, want ErrDigestMismatch", err)
 	}
 
 	// A registry serving other bytes for a requested digest.
@@ -1206,6 +1218,105 @@ func TestChallengeAfterRedirectRefused(t *testing.T) {
 	_, err := New(reg.URL+"/"+testRepo, c).FetchVersions(context.Background(), testRepo)
 	if !errors.Is(err, ErrUnauthorized) || authSeen != 0 {
 		t.Errorf("err = %v, requests with Authorization to the other host = %d", err, authSeen)
+	}
+}
+
+// Tags are resolved with HEAD, then each distinct digest is fetched once,
+// so a Docker Hub listing does not spend a pull per tag.
+func TestHeadResolvesTags(t *testing.T) {
+	f := newFakeRegistry(t)
+	f.auth = "bearer"
+	one := f.push("a", ociImage(t, "1.0.0"))
+	f.push("b", ociImage(t, "1.0.0"))
+	two := f.push("c", ociImage(t, "2.0.0"))
+	versions, err := f.registry(t).FetchVersions(context.Background(), testRepo)
+	if err != nil || len(versions) != 2 {
+		t.Fatalf("versions = %+v, err = %v", versions, err)
+	}
+	got := map[string]int{}
+	for _, req := range f.manifestRequests {
+		got[req]++
+	}
+	want := map[string]int{"HEAD a": 1, "HEAD b": 1, "HEAD c": 1, "GET " + one: 1, "GET " + two: 1}
+	// The first request of each kind may be answered with a 401 then retried.
+	for req := range got {
+		got[req] = min(got[req], 1)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("manifest requests = %v, want HEAD per tag and GET per digest", f.manifestRequests)
+	}
+}
+
+// A registry that sends no Docker-Content-Digest on HEAD gets a GET by tag.
+func TestHeadWithoutDigestFallsBack(t *testing.T) {
+	f := newFakeRegistry(t)
+	f.omitDigest = true
+	f.push("a", ociImage(t, "1.0.0"))
+	f.push("b", ociImage(t, "1.0.0"))
+	versions, err := f.registry(t).FetchVersions(context.Background(), testRepo)
+	if err != nil || len(versions) != 1 || !reflect.DeepEqual(versions[0].Metadata["tags"], []string{"a", "b"}) {
+		t.Fatalf("versions = %+v, err = %v", versions, err)
+	}
+	want := []string{"GET a", "GET b", "HEAD a", "HEAD b"}
+	got := append([]string(nil), f.manifestRequests...)
+	sort.Strings(got)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("manifest requests = %v, want %v", got, want)
+	}
+}
+
+// A redirect to another port on the same hostname would keep Authorization
+// in net/http, so it is refused.
+func TestRedirectToOtherPortRefused(t *testing.T) {
+	var otherAuth int
+	other := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			otherAuth++
+		}
+		_, _ = w.Write([]byte(`{"tags":[]}`))
+	}))
+	defer other.Close()
+	want := "Basic " + base64.StdEncoding.EncodeToString([]byte("robot:secret"))
+	reg := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != want {
+			w.Header().Set("WWW-Authenticate", `Basic realm="reg"`)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		http.Redirect(w, r, other.URL+r.URL.RequestURI(), http.StatusFound)
+	}))
+	defer reg.Close()
+	c := core.DefaultClient()
+	c.MaxRetries = 0
+	c.HTTPClient = reg.Client() // httptest TLS servers share one certificate
+	client.WithOCICredentials(strings.TrimPrefix(reg.URL, "https://"), "robot", "secret")(c)
+	_, err := New(reg.URL+"/"+testRepo, c).FetchVersions(context.Background(), testRepo)
+	if !errors.Is(err, ErrUnauthorized) || otherAuth != 0 {
+		t.Errorf("err = %v, requests with Authorization on the other port = %d", err, otherAuth)
+	}
+}
+
+// A redirect within the registry's origin keeps working with credentials.
+func TestSameOriginRedirectWithCredentials(t *testing.T) {
+	want := "Basic " + base64.StdEncoding.EncodeToString([]byte("robot:secret"))
+	reg := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Header.Get("Authorization") != want:
+			w.Header().Set("WWW-Authenticate", `Basic realm="reg"`)
+			w.WriteHeader(http.StatusUnauthorized)
+		case r.URL.Path == "/v2/"+testRepo+"/tags/list":
+			http.Redirect(w, r, "/v2/mirror/tags/list", http.StatusFound)
+		default:
+			_, _ = w.Write([]byte(`{"tags":[]}`))
+		}
+	}))
+	defer reg.Close()
+	c := core.DefaultClient()
+	c.MaxRetries = 0
+	c.HTTPClient = reg.Client()
+	client.WithOCICredentials(strings.TrimPrefix(reg.URL, "https://"), "robot", "secret")(c)
+	if _, err := New(reg.URL+"/"+testRepo, c).FetchVersions(context.Background(), testRepo); err != nil {
+		t.Errorf("same-origin redirect: %v", err)
 	}
 }
 

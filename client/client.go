@@ -136,6 +136,20 @@ func (c *Client) GetBodyWithHeaders(ctx context.Context, url string, headers htt
 	return c.getBody(ctx, url, headers)
 }
 
+// HeadWithHeaders sends a HEAD request with extra request headers and
+// returns the response headers, with the same retry policy as
+// GetBodyWithHeaders. An error status is returned as an *HTTPError, along
+// with the headers of that response.
+func (c *Client) HeadWithHeaders(ctx context.Context, url string, headers http.Header) (http.Header, error) {
+	resp, responseHeaders, err := c.open(ctx, http.MethodHead, url, headers, func(resp *http.Response) error {
+		return resp.Body.Close()
+	})
+	if err != nil {
+		return responseHeaders, err
+	}
+	return resp.Header, nil
+}
+
 func (c *Client) getBody(ctx context.Context, url string, headers http.Header) ([]byte, http.Header, error) {
 	var body []byte
 	resp, responseHeaders, err := c.open(ctx, http.MethodGet, url, headers, func(resp *http.Response) error {

@@ -39,6 +39,7 @@ import (
 	"github.com/git-pkgs/registries/client"
 	"github.com/git-pkgs/registries/internal/core"
 	"github.com/git-pkgs/registries/internal/npm"
+	"github.com/git-pkgs/registries/internal/oci"
 )
 
 // Re-export types from internal/core
@@ -101,6 +102,12 @@ var (
 	ErrResponseTooLarge = client.ErrResponseTooLarge
 	// ErrTooManyPages is returned when a paginated version listing does not end.
 	ErrTooManyPages = core.ErrTooManyPages
+	// ErrTooLarge is returned when an OCI repository lists more tags, or
+	// its manifests add up to more bytes, than one listing resolves.
+	ErrTooLarge = oci.ErrTooLarge
+	// ErrTokenService wraps a failed request to an OCI registry's token
+	// service. The *HTTPError or *RateLimitError it wraps stays inspectable.
+	ErrTokenService = oci.ErrTokenService
 )
 
 // Error types
