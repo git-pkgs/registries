@@ -20,7 +20,7 @@ func isLowerHex(c byte) bool { return c >= '0' && c <= '9' || c >= 'a' && c <= '
 // isTag matches the distribution spec's tag grammar,
 // [a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}.
 func isTag(s string) bool {
-	if s == "" || len(s) > maxTagLength || !(isAlnum(s[0]) || s[0] == '_') {
+	if s == "" || len(s) > maxTagLength || !isAlnum(s[0]) && s[0] != '_' {
 		return false
 	}
 	for i := 1; i < len(s); i++ {
