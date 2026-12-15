@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -78,9 +77,6 @@ var (
 	// manifests add up to more bytes, than one listing will resolve.
 	ErrTooLarge = errors.New("OCI repository is too large to list")
 )
-
-// repositoryPattern is the distribution spec's repository name grammar.
-var repositoryPattern = regexp.MustCompile(`^[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*)*$`)
 
 func init() {
 	core.Register(ecosystem, DefaultURL, func(baseURL string, client *core.Client) core.Registry {
@@ -220,7 +216,7 @@ func (r *Registry) configure(baseURL string) error {
 	if host == "registry-1.docker.io" && repository != "" && !strings.Contains(repository, "/") {
 		repository = "library/" + repository
 	}
-	if !repositoryPattern.MatchString(repository) {
+	if !isRepository(repository) {
 		return fmt.Errorf("%w: %q names no repository", ErrInvalidConfig, safeURL(u))
 	}
 	r.baseURL = u.Scheme + "://" + host
@@ -285,7 +281,7 @@ func (r *Registry) listTags(ctx context.Context) ([]string, error) {
 			return nil, fmt.Errorf("%w: tags/list: %w", ErrMalformed, err)
 		}
 		for _, tag := range doc.Tags {
-			if !tagPattern.MatchString(tag) {
+			if !isTag(tag) {
 				return nil, fmt.Errorf("%w: tags/list lists tag %q", ErrMalformed, tag)
 			}
 			if !seen[tag] {
@@ -305,7 +301,7 @@ func (r *Registry) listTags(ctx context.Context) ([]string, error) {
 
 // fetchManifest gets a manifest by tag or digest and checks it.
 func (r *Registry) fetchManifest(ctx context.Context, ref string) (*fetched, error) {
-	if !tagPattern.MatchString(ref) && !digestPattern.MatchString(ref) {
+	if !isTag(ref) && !isVerifiableDigest(ref) {
 		return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: r.repository, Version: ref}
 	}
 	body, headers, _, err := r.get(ctx, http.MethodGet, r.repoURL("/manifests/"+ref), acceptManifest)
@@ -326,7 +322,8 @@ func (r *Registry) fetchManifest(ctx context.Context, ref string) (*fetched, err
 // which Docker Hub does not count as a pull, then each distinct digest is
 // fetched once. The GET by digest checks the bytes against the digest the
 // HEAD returned. A tag whose HEAD gives no usable Docker-Content-Digest is
-// fetched by tag. A tag deleted after the list was read is left out. Once
+// fetched by tag, as is a tag whose digest is gone by the time of the GET.
+// A tag deleted after the list was read is left out. Once
 // the manifests add up to more than byteLimit the listing stops with
 // ErrTooLarge.
 func (r *Registry) resolveTags(ctx context.Context, tags []string) ([]*fetched, map[string][]string, error) {
@@ -344,7 +341,7 @@ func (r *Registry) resolveTags(ctx context.Context, tags []string) ([]*fetched, 
 		if err != nil {
 			return err
 		}
-		if d := headers.Get("Docker-Content-Digest"); digestPattern.MatchString(d) {
+		if d := headers.Get("Docker-Content-Digest"); isVerifiableDigest(d) {
 			digests[i] = d
 		}
 		return nil
@@ -369,40 +366,70 @@ func (r *Registry) resolveTags(ctx context.Context, tags []string) ([]*fetched, 
 			refs = append(refs, ref)
 		}
 	}
-	results := make([]*fetched, len(refs))
 	var (
 		mu    sync.Mutex
 		total int
 	)
-	err = r.parallel(ctx, len(refs), func(ctx context.Context, i int) error {
-		f, err := r.fetchManifest(ctx, refs[i])
+	// fetch gets one manifest within the listing's byte budget. A 404 gives
+	// nil and no error.
+	fetch := func(ctx context.Context, ref string) (*fetched, error) {
+		f, err := r.fetchManifest(ctx, ref)
 		var notFound *core.NotFoundError
 		if errors.As(err, &notFound) {
-			return nil
+			return nil, nil
 		}
 		if err != nil {
-			return err
+			return nil, err
 		}
 		mu.Lock()
 		total += f.size
 		over := total > r.byteLimit
 		mu.Unlock()
 		if over {
-			return fmt.Errorf("%w: %s manifests exceed %d bytes", ErrTooLarge, r.repository, r.byteLimit)
+			return nil, fmt.Errorf("%w: %s manifests exceed %d bytes", ErrTooLarge, r.repository, r.byteLimit)
 		}
+		return f, nil
+	}
+	results := make([]*fetched, len(refs))
+	err = r.parallel(ctx, len(refs), func(ctx context.Context, i int) error {
+		f, err := fetch(ctx, refs[i])
 		results[i] = f
-		return nil
+		return err
 	})
 	if err != nil {
 		return nil, nil, err
 	}
-
 	byRef := map[string]*fetched{}
 	for i, f := range results {
 		if f != nil {
 			byRef[refs[i]] = f
 		}
 	}
+
+	// A digest retired after its HEAD may leave the tag in place on another
+	// digest: those tags are fetched by name.
+	var retry []int
+	for i, d := range digests {
+		if d != gone && d != "" && byRef[d] == nil {
+			retry = append(retry, i)
+		}
+	}
+	retried := make([]*fetched, len(retry))
+	err = r.parallel(ctx, len(retry), func(ctx context.Context, j int) error {
+		f, err := fetch(ctx, tags[retry[j]])
+		retried[j] = f
+		return err
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	for j, i := range retry {
+		if retried[j] != nil {
+			digests[i] = ""
+			byRef[tags[i]] = retried[j]
+		}
+	}
+
 	var order []*fetched
 	byDigest := map[string][]string{}
 	for i, tag := range tags {

@@ -70,7 +70,10 @@ type fakeRegistry struct {
 
 	omitDigest   bool
 	headerDigest map[string]string
-	contentType  map[string]string
+	// headDigest answers a HEAD for a tag with this digest, whether or not
+	// the tag or the digest exists.
+	headDigest  map[string]string
+	contentType map[string]string
 
 	server *httptest.Server
 
@@ -222,6 +225,10 @@ func (f *fakeRegistry) serveManifest(w http.ResponseWriter, r *http.Request, ref
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.manifestRequests = append(f.manifestRequests, r.Method+" "+ref)
+	if d, ok := f.headDigest[ref]; ok && r.Method == http.MethodHead {
+		w.Header().Set("Docker-Content-Digest", d)
+		return
+	}
 	if accept := r.Header.Values("Accept"); !reflect.DeepEqual(accept, acceptManifest) {
 		f.t.Errorf("manifest Accept = %q, want %q", accept, acceptManifest)
 	}
@@ -735,17 +742,22 @@ func TestDigestMismatch(t *testing.T) {
 	}
 
 	// A listing fetches the digest a HEAD names then checks the bytes.
+	var otherDoc manifestDoc
 	f.edit(func() {
 		delete(f.headerDigest, "1.0.0")
+		otherDoc = f.byDigest[other]
 		f.byDigest[other] = f.byDigest[digest]
 	})
 	if _, err := reg.FetchVersions(context.Background(), testRepo); !errors.Is(err, ErrDigestMismatch) {
 		t.Errorf("wrong bytes for a listed digest: err = %v, want ErrDigestMismatch", err)
 	}
 
-	// A registry serving other bytes for a requested digest.
+	// A registry serving other bytes for a requested digest, with a
+	// Docker-Content-Digest that matches those bytes: only the requested
+	// digest shows the mismatch.
 	f.edit(func() {
-		f.byDigest[digest] = f.byDigest[other]
+		f.byDigest[other] = otherDoc
+		f.byDigest[digest] = otherDoc
 		f.headerDigest[digest] = other
 	})
 	if _, err := reg.FetchVersion(context.Background(), testRepo, digest); !errors.Is(err, ErrDigestMismatch) {
@@ -1238,10 +1250,8 @@ func TestHeadResolvesTags(t *testing.T) {
 		got[req]++
 	}
 	want := map[string]int{"HEAD a": 1, "HEAD b": 1, "HEAD c": 1, "GET " + one: 1, "GET " + two: 1}
-	// The first request of each kind may be answered with a 401 then retried.
-	for req := range got {
-		got[req] = min(got[req], 1)
-	}
+	// A 401 challenge is answered before the fake records the request, so
+	// each kind is counted once.
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("manifest requests = %v, want HEAD per tag and GET per digest", f.manifestRequests)
 	}
@@ -1317,6 +1327,30 @@ func TestSameOriginRedirectWithCredentials(t *testing.T) {
 	client.WithOCICredentials(strings.TrimPrefix(reg.URL, "https://"), "robot", "secret")(c)
 	if _, err := New(reg.URL+"/"+testRepo, c).FetchVersions(context.Background(), testRepo); err != nil {
 		t.Errorf("same-origin redirect: %v", err)
+	}
+}
+
+// A digest retired between the HEAD and the GET falls back to a GET by
+// tag. A tag that is gone too is left out.
+func TestRetiredDigestFallsBackToTag(t *testing.T) {
+	f := newFakeRegistry(t)
+	digest := f.push("moved", ociImage(t, "1.0.0"))
+	retired := "sha256:" + strings.Repeat("e", 64)
+	f.edit(func() {
+		f.headDigest = map[string]string{"moved": retired, "deleted": retired}
+		f.tags = append(f.tags, "deleted")
+	})
+	versions, err := f.registry(t).FetchVersions(context.Background(), testRepo)
+	if err != nil || len(versions) != 1 || versions[0].Number != digest ||
+		!reflect.DeepEqual(versions[0].Metadata["tags"], []string{"moved"}) {
+		t.Fatalf("versions = %+v, err = %v", versions, err)
+	}
+	got := append([]string(nil), f.manifestRequests...)
+	sort.Strings(got)
+	want := []string{"GET deleted", "GET moved", "GET " + retired, "HEAD deleted", "HEAD moved"}
+	sort.Strings(want)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("manifest requests = %v, want %v", got, want)
 	}
 }
 

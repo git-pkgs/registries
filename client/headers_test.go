@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 func TestGetJSONWithHeaders(t *testing.T) {
@@ -142,5 +143,65 @@ func TestHeadWithHeaders(t *testing.T) {
 	var httpErr *HTTPError
 	if !errors.As(err, &httpErr) || httpErr.StatusCode != http.StatusUnauthorized || headers.Get("WWW-Authenticate") == "" {
 		t.Errorf("headers = %#v, err = %v", headers, err)
+	}
+}
+
+// A negative retry count still makes one request.
+func TestNegativeRetriesMakeOneRequest(t *testing.T) {
+	hits := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits++
+		w.Header().Set("X-Seen", "yes")
+	}))
+	defer server.Close()
+	c := DefaultClient()
+	c.MaxRetries = -1
+	if _, headers, err := c.GetBodyWithHeaders(context.Background(), server.URL, nil); err != nil || headers.Get("X-Seen") != "yes" {
+		t.Errorf("GetBodyWithHeaders: headers %#v, err %v", headers, err)
+	}
+	if headers, err := c.HeadWithHeaders(context.Background(), server.URL, nil); err != nil || headers.Get("X-Seen") != "yes" {
+		t.Errorf("HeadWithHeaders: headers %#v, err %v", headers, err)
+	}
+	if hits != 2 {
+		t.Errorf("requests = %d, want 2", hits)
+	}
+}
+
+type refuseAfter struct{ calls, allow int }
+
+func (l *refuseAfter) Wait(context.Context) error {
+	l.calls++
+	if l.calls > l.allow {
+		return errors.New("limiter refused")
+	}
+	return nil
+}
+
+// A retry cut short by the context or the rate limiter still returns the
+// headers of the last response.
+func TestInterruptedRetryKeepsHeaders(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("X-Last", "503")
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+
+	c := DefaultClient()
+	c.MaxRetries = 1
+	c.BaseDelay = time.Hour
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	_, headers, err := c.GetBodyWithHeaders(ctx, server.URL, nil)
+	if !errors.Is(err, context.DeadlineExceeded) || headers.Get("X-Last") != "503" {
+		t.Errorf("context: headers %#v, err %v", headers, err)
+	}
+
+	c = DefaultClient()
+	c.MaxRetries = 1
+	c.BaseDelay = 0
+	c.RateLimiter = &refuseAfter{allow: 1}
+	headers, err = c.HeadWithHeaders(context.Background(), server.URL, nil)
+	if err == nil || err.Error() != "limiter refused" || headers.Get("X-Last") != "503" {
+		t.Errorf("limiter: headers %#v, err %v", headers, err)
 	}
 }

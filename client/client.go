@@ -131,7 +131,10 @@ func (c *Client) GetBody(ctx context.Context, url string) ([]byte, error) {
 // Accept, then returns the response body and headers. It uses the same
 // retry, rate-limit and size policy as GetBody. On failure it returns the
 // headers of the last response received, such as a 401's
-// WWW-Authenticate, with an *HTTPError carrying the status.
+// WWW-Authenticate, with an *HTTPError carrying the status. A 429 with a
+// Retry-After is a *RateLimitError instead. If the context ends or the
+// rate limiter refuses a retry, that error comes with the last response's
+// headers, or nil headers when no response arrived.
 func (c *Client) GetBodyWithHeaders(ctx context.Context, url string, headers http.Header) ([]byte, http.Header, error) {
 	return c.getBody(ctx, url, headers)
 }
@@ -139,7 +142,8 @@ func (c *Client) GetBodyWithHeaders(ctx context.Context, url string, headers htt
 // HeadWithHeaders sends a HEAD request with extra request headers and
 // returns the response headers, with the same retry policy as
 // GetBodyWithHeaders. An error status is returned as an *HTTPError, along
-// with the headers of that response.
+// with the headers of that response. A 429 with a Retry-After is a
+// *RateLimitError instead.
 func (c *Client) HeadWithHeaders(ctx context.Context, url string, headers http.Header) (http.Header, error) {
 	resp, responseHeaders, err := c.open(ctx, http.MethodHead, url, headers, func(resp *http.Response) error {
 		return resp.Body.Close()
@@ -289,7 +293,9 @@ func (c *Client) open(ctx context.Context, method, url string, headers http.Head
 	var lastErr error
 	var lastHeaders http.Header
 
-	for attempt := 0; attempt <= c.MaxRetries; attempt++ {
+	// A negative count is no retries: the request is still made once.
+	retries := max(c.MaxRetries, 0)
+	for attempt := 0; attempt <= retries; attempt++ {
 		if attempt > 0 {
 			delay := c.BaseDelay * time.Duration(math.Pow(backoffBase, float64(attempt-1)))
 			jitter := time.Duration(float64(delay) * (rand.Float64() * jitterFactor))
@@ -297,14 +303,14 @@ func (c *Client) open(ctx context.Context, method, url string, headers http.Head
 
 			select {
 			case <-ctx.Done():
-				return nil, nil, ctx.Err()
+				return nil, lastHeaders, ctx.Err()
 			case <-time.After(delay):
 			}
 		}
 
 		if c.RateLimiter != nil {
 			if err := c.RateLimiter.Wait(ctx); err != nil {
-				return nil, nil, err
+				return nil, lastHeaders, err
 			}
 		}
 

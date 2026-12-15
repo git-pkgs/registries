@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"hash"
 	"mime"
-	"regexp"
 	"strings"
 )
 
@@ -35,17 +34,6 @@ var acceptedManifest = map[string]bool{
 	MediaTypeDockerManifest:     true,
 	MediaTypeDockerManifestList: true,
 }
-
-var (
-	// tagPattern is the distribution spec's tag grammar.
-	tagPattern = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$`)
-	// digestPattern accepts the digest algorithms the client can verify.
-	digestPattern = regexp.MustCompile(`^(sha256:[a-f0-9]{64}|sha512:[a-f0-9]{128})$`)
-	// descriptorDigestPattern is the image spec's digest grammar. A
-	// descriptor may name content with an algorithm the client does not
-	// verify.
-	descriptorDigestPattern = regexp.MustCompile(`^[a-z0-9]+([+._-][a-z0-9]+)*:[a-zA-Z0-9=_-]+$`)
-)
 
 // manifest holds the fields of an image manifest and an image index; a
 // document has the ones that apply to its media type.
@@ -98,7 +86,7 @@ func (d *descriptor) check(field string) error {
 	switch {
 	case d.MediaType == "":
 		return fmt.Errorf("%s has no mediaType", field)
-	case !descriptorDigestPattern.MatchString(d.Digest):
+	case !isDescriptorDigest(d.Digest):
 		return fmt.Errorf("%s has digest %q", field, d.Digest)
 	case !d.sized || d.Size < 0:
 		return fmt.Errorf("%s has no valid size", field)
@@ -137,7 +125,7 @@ func parseManifest(body []byte, contentType, headerDigest, ref string) (*fetched
 
 	digest := "sha256:" + hexDigest("sha256", body)
 	if headerDigest != "" {
-		if !digestPattern.MatchString(headerDigest) {
+		if !isVerifiableDigest(headerDigest) {
 			return nil, fmt.Errorf("%w: %s has Docker-Content-Digest %q", ErrMalformed, ref, headerDigest)
 		}
 		if err := verifyDigest(body, headerDigest); err != nil {
