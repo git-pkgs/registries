@@ -323,9 +323,8 @@ func (r *Registry) fetchManifest(ctx context.Context, ref string) (*fetched, err
 // fetched once. The GET by digest checks the bytes against the digest the
 // HEAD returned. A tag whose HEAD gives no usable Docker-Content-Digest is
 // fetched by tag, as is a tag whose digest is gone by the time of the GET.
-// A tag deleted after the list was read is left out. Once
-// the manifests add up to more than byteLimit the listing stops with
-// ErrTooLarge.
+// A tag deleted after the list was read is left out. Once the manifests add
+// up to more than byteLimit the listing stops with ErrTooLarge.
 func (r *Registry) resolveTags(ctx context.Context, tags []string) ([]*fetched, map[string][]string, error) {
 	if len(tags) > r.tagLimit {
 		return nil, nil, fmt.Errorf("%w: %s lists more than %d tags", ErrTooLarge, r.repository, r.tagLimit)
