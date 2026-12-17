@@ -313,17 +313,23 @@ counts go in the package metadata. `FetchVersions` lists the version URLs that
 document returns, newest first, then reads each version document for its
 license, publication time, tarball size, download URL and supported platforms.
 Version strings are kept exactly as published. The client follows the version
-URLs the server lists instead of building routes from version numbers. It only
-follows them on the registry's origin or the one that served the listing. A listed version
-whose document can't be read, such as one published with a trailing newline, is
-returned with its number alone. Every version of a deprecated cookbook is
-`deprecated`.
+URLs the server lists instead of building routes from version numbers. Those
+URLs must stay on the registry's origin or the one that served the listing, as
+must any redirect from them. A listed version whose document returns 404, such as
+one published with a trailing newline, is returned with its number alone. Any
+other failure, such as a server error or a malformed document, fails the whole
+call. Every version of a deprecated cookbook is `deprecated`. `FetchVersion`
+reads the listed URL that names the version. A URL that names it another way,
+such as `1_0_0`, which Supermarket reads as `1.0.0`, is matched by the version
+its document publishes.
 
 `FetchDependencies` reads `/universe`, Supermarket's whole dependency graph,
 once per registry and keeps it, so walking a dependency tree costs one large
 request. Its body is limited by the client's `MaxStreamSize`: a larger one fails
 with `ErrResponseTooLarge` and a truncated one fails to decode, so a partial
-graph is never kept. A failed read is retried on the next call. A cookbook or
+graph is never kept. Concurrent calls share one download. A call waiting on it
+returns when its own context ends. A failed read is retried on the next
+call. A cookbook or
 version missing from the cached universe, such as one published after it was
 read, is looked up through its version document instead. Package and version
 metadata always come from the cookbook and version documents, never the

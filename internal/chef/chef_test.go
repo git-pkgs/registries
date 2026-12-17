@@ -170,7 +170,7 @@ func TestFetchVersions(t *testing.T) {
 	for _, v := range versions {
 		numbers = append(numbers, v.Number)
 	}
-	// Supermarket's order is kept, and a version published with a trailing
+	// Supermarket's order is kept. A version published with a trailing
 	// newline keeps it even though its own route can't serve it.
 	if want := []string{"12.3.4", "12.0.0", "0.1.1\n"}; !reflect.DeepEqual(numbers, want) {
 		t.Fatalf("versions = %q, want %q", numbers, want)
@@ -374,7 +374,7 @@ func TestFetchDependenciesFromUniverse(t *testing.T) {
 }
 
 // A version published after the universe was read comes from its version
-// document, and the cookbook's own documents keep their fresher data.
+// document. The cookbook's own documents keep their fresher data.
 func TestFetchDependenciesAfterUniverse(t *testing.T) {
 	s := nginxServer(t)
 	s.universe = `{"nginx": {"12.0.0": {"dependencies": {}}}}`
@@ -476,7 +476,7 @@ func TestCustomServerAuthAndRedirects(t *testing.T) {
 		})
 	})
 	mux.HandleFunc("/supermarket/api/v1/cookbooks/internal/versions/1.2.3", func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"version": "1.2.3", "dependencies": {"base": "= 2.0.0"}}`))
+		_, _ = w.Write([]byte(`{"version": "1.2.3", "dependencies": {"base": "= 2.0.0", "internal": ">= 0.0.0"}}`))
 	})
 	mux.HandleFunc("/supermarket/universe", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{}`))
@@ -501,6 +501,8 @@ func TestCustomServerAuthAndRedirects(t *testing.T) {
 	if err != nil || len(versions) != 1 || versions[0].Number != "1.2.3" {
 		t.Fatalf("FetchVersions = %+v, %v", versions, err)
 	}
+	// The lookup redirects to the cookbook's own spelling, whose dependency
+	// on itself is left out.
 	deps, err := reg.FetchDependencies(ctx, "Internal", "1.2.3")
 	if err != nil || len(deps) != 1 || deps[0].Requirements != "= 2.0.0" {
 		t.Fatalf("FetchDependencies = %+v, %v", deps, err)
@@ -600,5 +602,182 @@ func TestRelativeRegistryURL(t *testing.T) {
 	_, err := New("supermarket.example", nil).FetchPackage(context.Background(), "nginx")
 	if err == nil || !strings.Contains(err.Error(), "not absolute") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// A listed URL that names a version another way, as Supermarket reads
+// 1_0_0 as 1.0.0, is matched through the version its document publishes.
+func TestFetchVersionThroughAnotherIdentifier(t *testing.T) {
+	s := newSupermarket(t)
+	s.docs["/api/v1/cookbooks/legacy"] = `{"name": "legacy", "versions": ["{{base}}/api/v1/cookbooks/legacy/versions/2_0_0", "{{base}}/api/v1/cookbooks/legacy/versions/1_0_0"]}`
+	s.docs["/api/v1/cookbooks/legacy/versions/2_0_0"] = `{"version": "2.0.0"}`
+	s.docs["/api/v1/cookbooks/legacy/versions/1_0_0"] = `{"version": "1.0.0", "dependencies": {"apt": ">= 1.0"}}`
+	s.universe = `{}`
+	reg := s.registry()
+	ctx := context.Background()
+
+	v, err := reg.FetchVersion(ctx, "legacy", "1.0.0")
+	if err != nil || v.Number != "1.0.0" {
+		t.Fatalf("FetchVersion = %+v, %v", v, err)
+	}
+	if n := s.count("/api/v1/cookbooks/legacy/versions/2_0_0"); n != 0 {
+		t.Errorf("read a version whose URL can't name 1.0.0 %d times", n)
+	}
+	deps, err := reg.FetchDependencies(ctx, "legacy", "1.0.0")
+	if err != nil || len(deps) != 1 || deps[0].Name != "apt" {
+		t.Errorf("FetchDependencies = %+v, %v", deps, err)
+	}
+
+	// The exact string still has to match: 1_0_0 is published as 1.0.0.
+	if _, err := reg.FetchVersion(ctx, "legacy", "1_0_0"); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("FetchVersion(1_0_0) err = %v", err)
+	}
+	if _, err := reg.FetchVersion(ctx, "legacy", "3.0.0"); !errors.Is(err, core.ErrNotFound) {
+		t.Errorf("FetchVersion(3.0.0) err = %v", err)
+	}
+}
+
+// A version URL on the registry may redirect within it, but not elsewhere,
+// since the caller's transport would authenticate the redirected request.
+func TestVersionRedirects(t *testing.T) {
+	var foreignHits int
+	var mu sync.Mutex
+	foreign := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		foreignHits++
+		mu.Unlock()
+		_, _ = w.Write([]byte(`{"version": "2.0.0"}`))
+	}))
+	defer foreign.Close()
+
+	s := newSupermarket(t)
+	s.docs["/api/v1/cookbooks/moved"] = `{"name": "moved", "versions": ["{{base}}/api/v1/cookbooks/moved/versions/1.0.0"]}`
+	s.docs["/api/v1/cookbooks/moved/versions/1.0.0/real"] = `{"version": "1.0.0"}`
+	s.docs["/api/v1/cookbooks/leaky"] = `{"name": "leaky", "versions": ["{{base}}/api/v1/cookbooks/leaky/versions/2.0.0"]}`
+	inner := s.srv.Config.Handler
+	s.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/cookbooks/moved/versions/1.0.0":
+			http.Redirect(w, r, "/api/v1/cookbooks/moved/versions/1.0.0/real", http.StatusFound)
+		case "/api/v1/cookbooks/leaky/versions/2.0.0":
+			http.Redirect(w, r, foreign.URL+"/steal", http.StatusFound)
+		default:
+			inner.ServeHTTP(w, r)
+		}
+	})
+	c := core.NewClient(core.WithMaxRetries(0), client.WithTransport(authTransport{token: "secret"}))
+	reg := New(s.srv.URL, c)
+	ctx := context.Background()
+
+	if v, err := reg.FetchVersion(ctx, "moved", "1.0.0"); err != nil || v.Number != "1.0.0" {
+		t.Errorf("same-origin redirect: %+v, %v", v, err)
+	}
+	_, err := reg.FetchVersions(ctx, "leaky")
+	if err == nil || !strings.Contains(err.Error(), "outside the registry") {
+		t.Errorf("foreign redirect err = %v", err)
+	}
+	if foreignHits != 0 {
+		t.Errorf("foreign server received %d requests", foreignHits)
+	}
+
+	// A redirect policy of the caller's own still applies.
+	strict := &http.Client{
+		Transport: authTransport{token: "secret"},
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return errors.New("no redirects")
+		},
+	}
+	reg = New(s.srv.URL, core.NewClient(core.WithMaxRetries(0), client.WithHTTPClient(strict)))
+	if _, err := reg.FetchVersion(ctx, "moved", "1.0.0"); err == nil || !strings.Contains(err.Error(), "no redirects") {
+		t.Errorf("caller policy err = %v", err)
+	}
+}
+
+// blockingUniverse serves the universe once release is closed.
+func blockingUniverse(t *testing.T) (*supermarket, chan struct{}, chan struct{}) {
+	t.Helper()
+	s := nginxServer(t)
+	s.universe = universe
+	started := make(chan struct{}, 8)
+	release := make(chan struct{})
+	inner := s.srv.Config.Handler
+	s.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/universe" {
+			started <- struct{}{}
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			}
+		}
+		inner.ServeHTTP(w, r)
+	})
+	return s, started, release
+}
+
+// A call waiting on another's universe download returns when its own
+// context ends. The download still completes for the call that started it.
+func TestUniverseWaiterHonoursContext(t *testing.T) {
+	s, started, release := blockingUniverse(t)
+	reg := s.registry()
+
+	leader := make(chan error, 1)
+	go func() {
+		_, err := reg.FetchDependencies(context.Background(), "nginx", "12.3.4")
+		leader <- err
+	}()
+	<-started
+
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := reg.FetchDependencies(ctx, "nginx", "12.0.0"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("waiter err = %v", err)
+	}
+
+	close(release)
+	if err := <-leader; err != nil {
+		t.Fatalf("leader err = %v", err)
+	}
+	if _, err := reg.FetchDependencies(context.Background(), "nginx", "12.0.0"); err != nil {
+		t.Fatal(err)
+	}
+	if n := s.count("/universe"); n != 1 {
+		t.Errorf("universe read %d times, want once", n)
+	}
+}
+
+// When the call downloading the universe gives up, a waiter whose context
+// is still live downloads it itself.
+func TestUniverseWaiterRetriesAbandonedDownload(t *testing.T) {
+	s, started, release := blockingUniverse(t)
+	reg := s.registry()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	leader := make(chan error, 1)
+	go func() {
+		_, err := reg.FetchDependencies(ctx, "nginx", "12.3.4")
+		leader <- err
+	}()
+	<-started
+
+	waiter := make(chan error, 1)
+	go func() {
+		_, err := reg.FetchDependencies(context.Background(), "nginx", "12.0.0")
+		waiter <- err
+	}()
+	cancel()
+	if err := <-leader; !errors.Is(err, context.Canceled) {
+		t.Fatalf("leader err = %v", err)
+	}
+	select {
+	case <-started:
+	case err := <-waiter:
+		t.Fatalf("waiter returned %v without downloading the universe", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("waiter did not download the universe")
+	}
+	close(release)
+	if err := <-waiter; err != nil {
+		t.Fatalf("waiter err = %v", err)
 	}
 }

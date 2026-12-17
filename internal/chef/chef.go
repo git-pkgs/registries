@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"sort"
 	"strings"
@@ -22,6 +23,7 @@ const (
 	// fetchConcurrency bounds the version documents FetchVersions reads at
 	// once.
 	fetchConcurrency = 8
+	maxRedirects     = 10
 )
 
 func init() {
@@ -42,10 +44,21 @@ type Registry struct {
 	base    *url.URL
 	baseErr error
 	client  *core.Client
-	urls    *URLs
+	// versionClient is client with redirects held to the origins a version
+	// URL may be on.
+	versionClient *core.Client
+	urls          *URLs
 
 	mu       sync.Mutex
 	universe map[string]map[string]universeEntry
+	loading  *universeLoad
+}
+
+// universeLoad is a universe download in progress. done is closed once err
+// is set.
+type universeLoad struct {
+	done chan struct{}
+	err  error
 }
 
 func New(baseURL string, client *core.Client) *Registry {
@@ -61,8 +74,41 @@ func New(baseURL string, client *core.Client) *Registry {
 	if r.baseErr == nil && (r.base.Scheme == "" || r.base.Host == "") {
 		r.baseErr = fmt.Errorf("chef: registry URL %q is not absolute", baseURL)
 	}
+	r.versionClient = r.redirectGuard(client)
 	r.urls = &URLs{baseURL: baseURL}
 	return r
+}
+
+type listingKey struct{}
+
+// redirectGuard copies client so that a version request is only redirected
+// to the registry's origin or the one that served its listing, which the
+// request context carries. The caller's transport adds credentials to every
+// request it sends, so a redirect elsewhere is refused rather than sent. A
+// redirect policy of the caller's own still applies after this check.
+func (r *Registry) redirectGuard(c *core.Client) *core.Client {
+	hc := http.Client{}
+	if c.HTTPClient != nil {
+		hc = *c.HTTPClient
+	}
+	policy := hc.CheckRedirect
+	hc.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		listing, _ := req.Context().Value(listingKey{}).(*url.URL)
+		if (r.base == nil || !sameOrigin(req.URL, r.base)) && (listing == nil || !sameOrigin(req.URL, listing)) {
+			return fmt.Errorf("chef: refusing a redirect from %s to %s outside the registry",
+				via[len(via)-1].URL.Redacted(), req.URL.Redacted())
+		}
+		if policy != nil {
+			return policy(req, via)
+		}
+		if len(via) >= maxRedirects {
+			return fmt.Errorf("stopped after %d redirects", maxRedirects)
+		}
+		return nil
+	}
+	copied := *c
+	copied.HTTPClient = &hc
+	return &copied
 }
 
 func (r *Registry) Ecosystem() string {
@@ -125,8 +171,9 @@ type universeEntry struct {
 // versionRef is a version URL from a cookbook document and the version it
 // names.
 type versionRef struct {
-	url    *url.URL
-	number string // "" when the URL doesn't end in /versions/{version}
+	url     *url.URL
+	listing *url.URL // the cookbook document's URL
+	number  string   // "" when the URL doesn't end in /versions/{version}
 }
 
 func (r *Registry) cookbookURL(name string) string {
@@ -190,7 +237,7 @@ func (r *Registry) versionRefs(cb *cookbookResponse, docURL *url.URL) ([]version
 		if !sameOrigin(u, docURL) && !sameOrigin(u, r.base) {
 			return nil, fmt.Errorf("chef: cookbook %s lists version URL %q outside the registry", cb.Name, u.Redacted())
 		}
-		refs = append(refs, versionRef{url: u, number: versionFromURL(u)})
+		refs = append(refs, versionRef{url: u, listing: docURL, number: versionFromURL(u)})
 	}
 	return refs, nil
 }
@@ -303,11 +350,11 @@ func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Versi
 	versions := make([]core.Version, len(refs))
 	found := make([]bool, len(refs))
 	err = parallel(ctx, len(refs), func(ctx context.Context, i int) error {
-		v, err := r.fetchVersion(ctx, refs[i], cb.Deprecated)
-		if err != nil {
+		doc, err := r.fetchVersionDoc(ctx, refs[i])
+		if err != nil && !isNotFound(err) {
 			return err
 		}
-		if v != nil {
+		if v := toVersion(refs[i], doc, cb.Deprecated); v != nil {
 			versions[i], found[i] = *v, true
 		}
 		return nil
@@ -327,53 +374,77 @@ func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Versi
 
 // FetchVersion reads one version through the URL its cookbook lists.
 func (r *Registry) FetchVersion(ctx context.Context, name, version string) (*core.Version, error) {
-	cb, ref, err := r.findVersion(ctx, name, version)
+	cb, ref, doc, err := r.lookupVersion(ctx, name, version)
 	if err != nil {
 		return nil, err
 	}
-	v, err := r.fetchVersion(ctx, ref, cb.Deprecated)
-	if err != nil {
-		return nil, err
-	}
-	if v == nil {
-		return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name, Version: version}
-	}
-	return v, nil
+	return toVersion(ref, doc, cb.Deprecated), nil
 }
 
-func (r *Registry) findVersion(ctx context.Context, name, version string) (*cookbookResponse, versionRef, error) {
+// lookupVersion finds the listed version published as version and reads
+// its document. doc is nil when a URL naming that exact version is listed
+// but its document is not found.
+//
+// A URL that names the version exactly is read first, unless its document
+// publishes another version, as 1_0_0 publishes 1.0.0. Otherwise a URL may
+// name it another way: Supermarket reads 1_0_0 in a route as 1.0.0. Such
+// URLs are candidates, as are ones that name no version. Each is confirmed
+// by the version its document publishes.
+func (r *Registry) lookupVersion(ctx context.Context, name, version string) (*cookbookResponse, versionRef, *versionResponse, error) {
+	notFound := &core.NotFoundError{Ecosystem: ecosystem, Name: name, Version: version}
 	cb, docURL, err := r.fetchCookbook(ctx, name)
 	if err != nil {
-		return nil, versionRef{}, err
+		return nil, versionRef{}, nil, err
 	}
 	refs, err := r.versionRefs(cb, docURL)
 	if err != nil {
-		return nil, versionRef{}, err
+		return nil, versionRef{}, nil, err
 	}
+
 	for _, ref := range refs {
-		if ref.number == version {
-			return cb, ref, nil
+		if ref.number != version {
+			continue
+		}
+		doc, err := r.fetchVersionDoc(ctx, ref)
+		if err != nil && !isNotFound(err) {
+			return nil, versionRef{}, nil, err
+		}
+		if doc == nil || doc.Version == "" || doc.Version == version {
+			return cb, ref, doc, nil
 		}
 	}
-	return nil, versionRef{}, &core.NotFoundError{Ecosystem: ecosystem, Name: name, Version: version}
+
+	for _, ref := range refs {
+		if ref.number != "" && strings.ReplaceAll(ref.number, "_", ".") != version {
+			continue
+		}
+		doc, err := r.fetchVersionDoc(ctx, ref)
+		if isNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return nil, versionRef{}, nil, err
+		}
+		if doc.Version == version {
+			return cb, ref, doc, nil
+		}
+	}
+	return nil, versionRef{}, nil, notFound
 }
 
-// fetchVersion reads a version document. A document that is not found
-// gives the number from the URL alone, or nil when the URL names none.
-func (r *Registry) fetchVersion(ctx context.Context, ref versionRef, deprecated bool) (*core.Version, error) {
-	doc, err := r.fetchVersionDoc(ctx, ref)
-	if err != nil {
-		if !isNotFound(err) {
-			return nil, err
-		}
+// toVersion builds a version from its document. A nil document, one that
+// was not found, gives the number from the URL alone, or nil when the URL
+// names none.
+func toVersion(ref versionRef, doc *versionResponse, deprecated bool) *core.Version {
+	if doc == nil {
 		if ref.number == "" {
-			return nil, nil // nothing to name the version by
+			return nil
 		}
 		v := &core.Version{Number: ref.number, Metadata: map[string]any{"url": ref.url.String()}}
 		if deprecated {
 			v.Status = core.StatusDeprecated
 		}
-		return v, nil
+		return v
 	}
 
 	v := &core.Version{
@@ -407,12 +478,13 @@ func (r *Registry) fetchVersion(ctx context.Context, ref versionRef, deprecated 
 		}
 		v.Metadata["quality_metrics"] = metrics
 	}
-	return v, nil
+	return v
 }
 
 func (r *Registry) fetchVersionDoc(ctx context.Context, ref versionRef) (*versionResponse, error) {
 	var doc versionResponse
-	if err := r.client.GetJSON(ctx, ref.url.String(), &doc); err != nil {
+	ctx = context.WithValue(ctx, listingKey{}, ref.listing)
+	if err := r.versionClient.GetJSON(ctx, ref.url.String(), &doc); err != nil {
 		return nil, err
 	}
 	return &doc, nil
@@ -432,16 +504,17 @@ func (r *Registry) FetchDependencies(ctx context.Context, name, version string) 
 		return dependencies(name, entry.Dependencies), nil
 	}
 
-	_, ref, err := r.findVersion(ctx, name, version)
+	cb, _, doc, err := r.lookupVersion(ctx, name, version)
 	if err != nil {
 		return nil, err
 	}
-	doc, err := r.fetchVersionDoc(ctx, ref)
-	if err != nil {
-		if isNotFound(err) {
-			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name, Version: version}
-		}
-		return nil, err
+	if doc == nil {
+		return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name, Version: version}
+	}
+	// A redirect can serve another spelling of the name, as Supermarket
+	// matches names without regard to case.
+	if cb.Name != "" {
+		name = cb.Name
 	}
 	return dependencies(name, doc.Dependencies), nil
 }
@@ -460,20 +533,58 @@ func dependencies(name string, constraints map[string]string) []core.Dependency 
 	return deps
 }
 
-// loadUniverse reads /universe once. The body is limited by the client's
-// MaxStreamSize: a larger one fails with ErrResponseTooLarge, and a
-// truncated one fails to decode, so a partial graph is never kept. A
-// failure is not cached.
+// loadUniverse returns the universe, downloading it if no other call is.
+// A call waiting on another's download returns when its own context ends.
+// A failed download is not cached: the next call tries again, as does a
+// waiter whose download was abandoned by its caller's context.
 func (r *Registry) loadUniverse(ctx context.Context) (map[string]map[string]universeEntry, error) {
 	if r.baseErr != nil {
 		return nil, r.baseErr
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.universe != nil {
-		return r.universe, nil
-	}
+	for {
+		r.mu.Lock()
+		if r.universe != nil {
+			universe := r.universe
+			r.mu.Unlock()
+			return universe, nil
+		}
+		if load := r.loading; load != nil {
+			r.mu.Unlock()
+			select {
+			case <-load.done:
+				if load.err != nil && !isContextError(load.err) {
+					return nil, load.err
+				}
+				continue
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		load := &universeLoad{done: make(chan struct{})}
+		r.loading = load
+		r.mu.Unlock()
 
+		universe, err := r.fetchUniverse(ctx)
+		r.mu.Lock()
+		r.loading = nil
+		if err == nil {
+			r.universe = universe
+		}
+		load.err = err
+		r.mu.Unlock()
+		close(load.done)
+		return universe, err
+	}
+}
+
+func isContextError(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+}
+
+// fetchUniverse reads /universe. The body is limited by the client's
+// MaxStreamSize: a larger one fails with ErrResponseTooLarge while a
+// truncated one fails to decode, so a partial graph is never returned.
+func (r *Registry) fetchUniverse(ctx context.Context) (map[string]map[string]universeEntry, error) {
 	var universe map[string]map[string]universeEntry
 	err := r.client.StreamJSON(ctx, r.baseURL+"/universe", func(dec *json.Decoder) error {
 		return dec.Decode(&universe)
@@ -484,7 +595,6 @@ func (r *Registry) loadUniverse(ctx context.Context) (map[string]map[string]univ
 	if universe == nil {
 		universe = map[string]map[string]universeEntry{}
 	}
-	r.universe = universe
 	return universe, nil
 }
 
