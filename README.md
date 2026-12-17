@@ -207,6 +207,7 @@ import _ "github.com/git-pkgs/registries/all"
 | GitHub Actions | `githubactions` | https://api.github.com |
 | VS Code extension | `vscode-extension` | https://open-vsx.org |
 | APM | None | URL required |
+| Chef Supermarket | None | https://supermarket.chef.io |
 
 The Arch Linux URL is one pacman sync database, such as `https://geo.mirror.pkgbuild.com/core/os/x86_64/core.db`, which names the repository and architecture; the client doesn't pick either from a mirror root. It reads the database's tar compressed with gzip, zstd or xz, or uncompressed, telling them apart by their first bytes, and caps it at 1 GiB decompressed. A path that is absolute, climbs out with `..` or nests below a package's directory, a `NAME` or `VERSION` that disagrees with the directory name, or a `FILENAME` holding a path makes the whole database an error. Each version's artifact is its `FILENAME` beside the database, with `SHA256SUM` as integrity (`sha256-...`), `CSIZE` as size and the metadata `arch` (`x86_64`, `any`, …), so `URLs().Download` is empty and `fetch.Resolver` reads the database. Versions keep their epoch and package release (`1:1.4-1`) and compare with the `alpm` scheme. `DEPENDS` are runtime dependencies and `OPTDEPENDS` optional ones, without their descriptions. A name another package provides, such as `libcurl.so=4-64`, is listed as that package, the first by name of those whose provided version meets the constraint; one nothing in the database satisfies is kept as written. Make, check, conflict, replace and provide relations, groups, the base package and the packager are in the version's metadata. `FetchMaintainers` reads `PACKAGER`, splitting `Name <email>`. Through a PURL, the `arch` namespace is kept as `Package.Namespace`.
 
@@ -291,6 +292,44 @@ empty and `URLs().PURL` returns an empty string. `FetchDependencies` and
 `FetchMaintainers` return errors wrapping `errors.ErrUnsupported`. MCP server
 discovery uses a separate API and is not covered. Authentication can be provided
 through the shared client's HTTP transport.
+
+### Chef Supermarket
+
+Chef cookbooks are read from [Supermarket](https://supermarket.chef.io), or
+from a private Supermarket server given as the base URL. Package URL has no Chef
+type yet, so the ecosystem is named `chef` and `URLs().PURL` returns an empty
+string:
+
+```go
+reg, err := registries.New("chef", "", nil)
+// Handle err before using reg.
+versions, err := reg.FetchVersions(ctx, "nginx")
+```
+
+`FetchPackage` reads `/api/v1/cookbooks/{name}` for the description, source URL,
+latest version and owner. Its category, issues URL, timestamps, deprecation,
+replacement cookbook, adoption flag and download, follower and collaborator
+counts go in the package metadata. `FetchVersions` lists the version URLs that
+document returns, newest first, then reads each version document for its
+license, publication time, tarball size, download URL and supported platforms.
+Version strings are kept exactly as published. The client follows the version
+URLs the server lists instead of building routes from version numbers. It only
+follows them on the registry's origin or the one that served the listing. A listed version
+whose document can't be read, such as one published with a trailing newline, is
+returned with its number alone. Every version of a deprecated cookbook is
+`deprecated`.
+
+`FetchDependencies` reads `/universe`, Supermarket's whole dependency graph,
+once per registry and keeps it, so walking a dependency tree costs one large
+request. Its body is limited by the client's `MaxStreamSize`: a larger one fails
+with `ErrResponseTooLarge` and a truncated one fails to decode, so a partial
+graph is never kept. A failed read is retried on the next call. A cookbook or
+version missing from the cached universe, such as one published after it was
+read, is looked up through its version document instead. Package and version
+metadata always come from the cookbook and version documents, never the
+universe. All dependencies are runtime ones. `FetchMaintainers` returns the
+cookbook's owner. Authentication for a private server can be provided through
+the shared client's HTTP transport, which also carries it through redirects.
 
 ## Types
 
