@@ -385,11 +385,17 @@ func (r *Registry) FetchVersion(ctx context.Context, name, version string) (*cor
 // its document. doc is nil when a URL naming that exact version is listed
 // but its document is not found.
 //
+// Supermarket lists each version at a URL whose last segment is the version
+// string itself (CookbookVersion#to_param). Its version route accepts only
+// digits, dots, hyphens and underscores, reading underscores as dots. So a
+// listed URL names its version exactly or with underscores for dots. No
+// other listed document can publish the version asked for. Reading only
+// those keeps a lookup of a missing version from reading every document.
+//
 // A URL that names the version exactly is read first, unless its document
-// publishes another version, as 1_0_0 publishes 1.0.0. Otherwise a URL may
-// name it another way: Supermarket reads 1_0_0 in a route as 1.0.0. Such
-// URLs are candidates, as are ones that name no version. Each is confirmed
-// by the version its document publishes.
+// publishes another version, as 1_0_0 publishes 1.0.0. Then URLs naming it
+// with underscores are candidates, as are ones that name no version. Each
+// is confirmed by the version its document publishes.
 func (r *Registry) lookupVersion(ctx context.Context, name, version string) (*cookbookResponse, versionRef, *versionResponse, error) {
 	notFound := &core.NotFoundError{Ecosystem: ecosystem, Name: name, Version: version}
 	cb, docURL, err := r.fetchCookbook(ctx, name)
