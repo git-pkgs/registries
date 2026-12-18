@@ -327,11 +327,11 @@ its document publishes.
 once per registry and keeps it, so walking a dependency tree costs one large
 request. Its body is limited by the client's `MaxStreamSize`: a larger one fails
 with `ErrResponseTooLarge` and a truncated one fails to decode, so a partial
-graph is never kept. Concurrent calls share one download. A call waiting on it
-returns when its own context ends. A failed read is retried on the next
-call. A cookbook or
-version missing from the cached universe, such as one published after it was
-read, is looked up through its version document instead. Package and version
+graph is never kept. Concurrent calls share one download and its error, unless
+the call downloading it gave up. A call waiting on it returns when its own
+context ends. A failed read is retried on the next call. A cookbook or version
+missing from the cached universe, such as one published after it was read, is
+looked up through its version document instead. Package and version
 metadata always come from the cookbook and version documents, never the
 universe. All dependencies are runtime ones. `FetchMaintainers` returns the
 cookbook's owner. Authentication for a private server can be provided through

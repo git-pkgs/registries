@@ -32,12 +32,7 @@ func init() {
 	})
 }
 
-// Registry reads a public or private Supermarket server. Requests go
-// through the supplied client, so its transport can authenticate to a
-// private server.
-//
-// The universe, Supermarket's whole dependency graph, is downloaded at most
-// once per Registry and kept for its lifetime. Callers resolving many
+// Registry caches the universe for its lifetime, so callers resolving many
 // cookbooks should reuse one Registry.
 type Registry struct {
 	baseURL string
@@ -55,10 +50,12 @@ type Registry struct {
 }
 
 // universeLoad is a universe download in progress. done is closed once err
-// is set.
+// and abandoned are set.
 type universeLoad struct {
 	done chan struct{}
 	err  error
+	// abandoned is set when the downloading caller's own context ended.
+	abandoned bool
 }
 
 func New(baseURL string, client *core.Client) *Registry {
@@ -81,11 +78,8 @@ func New(baseURL string, client *core.Client) *Registry {
 
 type listingKey struct{}
 
-// redirectGuard copies client so that a version request is only redirected
-// to the registry's origin or the one that served its listing, which the
-// request context carries. The caller's transport adds credentials to every
-// request it sends, so a redirect elsewhere is refused rather than sent. A
-// redirect policy of the caller's own still applies after this check.
+// redirectGuard keeps version redirects on the registry's origin, as the
+// caller's transport adds credentials to every request it sends.
 func (r *Registry) redirectGuard(c *core.Client) *core.Client {
 	hc := http.Client{}
 	if c.HTTPClient != nil {
@@ -331,12 +325,7 @@ func setString(m map[string]any, key, value string) {
 	}
 }
 
-// FetchVersions lists the versions in the cookbook document, newest first
-// as Supermarket orders them, then reads each version's document for its
-// license, publication time, download and supported platforms. A listed
-// version whose document is not found, such as one published with a
-// trailing newline that its own route can't serve, is returned with its
-// number alone.
+// FetchVersions gives a version's number alone when its document is missing.
 func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Version, error) {
 	cb, docURL, err := r.fetchCookbook(ctx, name)
 	if err != nil {
@@ -381,21 +370,9 @@ func (r *Registry) FetchVersion(ctx context.Context, name, version string) (*cor
 	return toVersion(ref, doc, cb.Deprecated), nil
 }
 
-// lookupVersion finds the listed version published as version and reads
-// its document. doc is nil when a URL naming that exact version is listed
-// but its document is not found.
-//
-// Supermarket lists each version at a URL whose last segment is the version
-// string itself (CookbookVersion#to_param). Its version route accepts only
-// digits, dots, hyphens and underscores, reading underscores as dots. So a
-// listed URL names its version exactly or with underscores for dots. No
-// other listed document can publish the version asked for. Reading only
-// those keeps a lookup of a missing version from reading every document.
-//
-// A URL that names the version exactly is read first, unless its document
-// publishes another version, as 1_0_0 publishes 1.0.0. Then URLs naming it
-// with underscores are candidates, as are ones that name no version. Each
-// is confirmed by the version its document publishes.
+// lookupVersion reads the listed version published as version. The last
+// segment of a Supermarket version URL is the version, which its route reads
+// with underscores as dots, so only URLs naming it either way are read.
 func (r *Registry) lookupVersion(ctx context.Context, name, version string) (*cookbookResponse, versionRef, *versionResponse, error) {
 	notFound := &core.NotFoundError{Ecosystem: ecosystem, Name: name, Version: version}
 	cb, docURL, err := r.fetchCookbook(ctx, name)
@@ -496,11 +473,7 @@ func (r *Registry) fetchVersionDoc(ctx context.Context, ref versionRef) (*versio
 	return &doc, nil
 }
 
-// FetchDependencies reads a version's dependencies from the universe,
-// downloaded once per Registry. A cookbook or version the cached universe
-// doesn't have, such as one published since it was read, is read from its
-// version document instead. Dependencies are runtime ones; Chef cookbooks
-// declare no other kind.
+// FetchDependencies reads the universe, falling back to the version document.
 func (r *Registry) FetchDependencies(ctx context.Context, name, version string) ([]core.Dependency, error) {
 	universe, err := r.loadUniverse(ctx)
 	if err != nil {
@@ -539,10 +512,7 @@ func dependencies(name string, constraints map[string]string) []core.Dependency 
 	return deps
 }
 
-// loadUniverse returns the universe, downloading it if no other call is.
-// A call waiting on another's download returns when its own context ends.
-// A failed download is not cached: the next call tries again, as does a
-// waiter whose download was abandoned by its caller's context.
+// loadUniverse shares one download, retrying only one its caller abandoned.
 func (r *Registry) loadUniverse(ctx context.Context) (map[string]map[string]universeEntry, error) {
 	if r.baseErr != nil {
 		return nil, r.baseErr
@@ -558,7 +528,7 @@ func (r *Registry) loadUniverse(ctx context.Context) (map[string]map[string]univ
 			r.mu.Unlock()
 			select {
 			case <-load.done:
-				if load.err != nil && !isContextError(load.err) {
+				if load.err != nil && !load.abandoned {
 					return nil, load.err
 				}
 				continue
@@ -577,14 +547,11 @@ func (r *Registry) loadUniverse(ctx context.Context) (map[string]map[string]univ
 			r.universe = universe
 		}
 		load.err = err
+		load.abandoned = err != nil && ctx.Err() != nil
 		r.mu.Unlock()
 		close(load.done)
 		return universe, err
 	}
-}
-
-func isContextError(err error) bool {
-	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
 // fetchUniverse reads /universe. The body is limited by the client's

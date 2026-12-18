@@ -781,3 +781,36 @@ func TestUniverseWaiterRetriesAbandonedDownload(t *testing.T) {
 		t.Fatalf("waiter err = %v", err)
 	}
 }
+
+// A client timeout on the universe download is the download's own failure,
+// so a waiting call returns it rather than starting another download.
+func TestUniverseClientTimeoutIsShared(t *testing.T) {
+	s, started, release := blockingUniverse(t)
+	defer close(release)
+	hc := &http.Client{Timeout: 200 * time.Millisecond}
+	reg := New(s.srv.URL, core.NewClient(core.WithMaxRetries(0), client.WithHTTPClient(hc)))
+
+	leader := make(chan error, 1)
+	go func() {
+		_, err := reg.FetchDependencies(context.Background(), "nginx", "12.3.4")
+		leader <- err
+	}()
+	<-started
+
+	waiter := make(chan error, 1)
+	go func() {
+		_, err := reg.FetchDependencies(context.Background(), "nginx", "12.0.0")
+		waiter <- err
+	}()
+
+	leaderErr, waiterErr := <-leader, <-waiter
+	if leaderErr == nil || !errors.Is(leaderErr, context.DeadlineExceeded) {
+		t.Fatalf("leader err = %v", leaderErr)
+	}
+	if waiterErr != leaderErr { //nolint:errorlint // the waiter must get the download's own error
+		t.Errorf("waiter err = %v, want %v", waiterErr, leaderErr)
+	}
+	if n := len(started); n != 0 {
+		t.Errorf("universe requested %d more times, want once", n)
+	}
+}
