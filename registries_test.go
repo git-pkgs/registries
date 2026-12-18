@@ -26,7 +26,7 @@ import (
 func TestSupportedEcosystems(t *testing.T) {
 	ecosystems := registries.SupportedEcosystems()
 
-	expected := []string{"alpm", "apk", "apm", "brew", "cargo", "clojars", "cocoapods", "composer", "conda", "cpan", "cran", "deb", "deno", "dub", "elm", "gem", "githubactions", "golang", "hackage", "haxelib", "helm", "hex", "julia", "luarocks", "maven", "nimble", "npm", "nuget", "oci", "pub", "pypi", "rpm", "swift", "terraform", "vscode-extension"}
+	expected := []string{"alpm", "apk", "apm", "brew", "cargo", "chef", "clojars", "cocoapods", "composer", "conda", "cpan", "cran", "deb", "deno", "dub", "elm", "gem", "githubactions", "golang", "hackage", "haxelib", "helm", "hex", "julia", "luarocks", "maven", "nimble", "npm", "nuget", "oci", "pub", "pypi", "rpm", "swift", "terraform", "vscode-extension"}
 	sort.Strings(ecosystems)
 
 	if len(ecosystems) != len(expected) {
@@ -57,6 +57,7 @@ func TestNew(t *testing.T) {
 		{"nuget", false},
 		{"maven", false},
 		{"cocoapods", false},
+		{"chef", false},
 		{"clojars", false},
 		{"cpan", false},
 		{"hackage", false},
@@ -110,6 +111,7 @@ func TestDefaultURL(t *testing.T) {
 		{"nuget", "https://api.nuget.org/v3"},
 		{"maven", "https://repo1.maven.org/maven2"},
 		{"cocoapods", "https://trunk.cocoapods.org"},
+		{"chef", "https://supermarket.chef.io"},
 		{"clojars", "https://clojars.org"},
 		{"cpan", "https://fastapi.metacpan.org"},
 		{"hackage", "https://hackage.haskell.org"},
