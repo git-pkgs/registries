@@ -652,7 +652,7 @@ func TestVersionRedirects(t *testing.T) {
 
 	s := newSupermarket(t)
 	s.docs["/api/v1/cookbooks/moved"] = `{"name": "moved", "versions": ["{{base}}/api/v1/cookbooks/moved/versions/1.0.0"]}`
-	s.docs["/api/v1/cookbooks/moved/versions/1.0.0/real"] = `{"version": "1.0.0"}`
+	s.docs["/api/v1/cookbooks/moved/versions/1.0.0/real"] = `{"version": "1.0.0", "file": "download"}`
 	s.docs["/api/v1/cookbooks/leaky"] = `{"name": "leaky", "versions": ["{{base}}/api/v1/cookbooks/leaky/versions/2.0.0"]}`
 	inner := s.srv.Config.Handler
 	s.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -669,10 +669,15 @@ func TestVersionRedirects(t *testing.T) {
 	reg := New(s.srv.URL, c)
 	ctx := context.Background()
 
-	if v, err := reg.FetchVersion(ctx, "moved", "1.0.0"); err != nil || v.Number != "1.0.0" {
-		t.Errorf("same-origin redirect: %+v, %v", v, err)
+	v, err := reg.FetchVersion(ctx, "moved", "1.0.0")
+	if err != nil || v.Number != "1.0.0" {
+		t.Fatalf("same-origin redirect: %+v, %v", v, err)
 	}
-	_, err := reg.FetchVersions(ctx, "leaky")
+	// A relative file resolves against the document the redirect served.
+	if got := v.Artifacts[0].URL; got != s.srv.URL+"/api/v1/cookbooks/moved/versions/1.0.0/download" {
+		t.Errorf("file after redirect resolved to %q", got)
+	}
+	_, err = reg.FetchVersions(ctx, "leaky")
 	if err == nil || !strings.Contains(err.Error(), "outside the registry") {
 		t.Errorf("foreign redirect err = %v", err)
 	}
@@ -782,35 +787,107 @@ func TestUniverseWaiterRetriesAbandonedDownload(t *testing.T) {
 	}
 }
 
-// A client timeout on the universe download is the download's own failure,
-// so a waiting call returns it rather than starting another download.
-func TestUniverseClientTimeoutIsShared(t *testing.T) {
-	s, started, release := blockingUniverse(t)
-	defer close(release)
-	hc := &http.Client{Timeout: 200 * time.Millisecond}
+// gatedTransport holds each /universe request until release is closed, then
+// answers it with finish.
+type gatedTransport struct {
+	started chan struct{}
+	release chan struct{}
+	finish  func(*http.Request) (*http.Response, error)
+}
+
+func (g gatedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Path != "/universe" {
+		return http.DefaultTransport.RoundTrip(req)
+	}
+	g.started <- struct{}{}
+	<-g.release
+	return g.finish(req)
+}
+
+// sharedUniverseFailure starts a download that fails with finish once a
+// second call is waiting on it, then returns both calls' errors.
+func sharedUniverseFailure(t *testing.T, timeout time.Duration, leaderCtx context.Context,
+	finish func(*http.Request) (*http.Response, error),
+) (leaderErr, waiterErr error, requests int) {
+	t.Helper()
+	s := nginxServer(t)
+	gate := gatedTransport{started: make(chan struct{}, 8), release: make(chan struct{}), finish: finish}
+	hc := &http.Client{Timeout: timeout, Transport: gate}
 	reg := New(s.srv.URL, core.NewClient(core.WithMaxRetries(0), client.WithHTTPClient(hc)))
+	attached := make(chan struct{}, 1)
+	reg.onWait = func() { attached <- struct{}{} }
 
 	leader := make(chan error, 1)
 	go func() {
-		_, err := reg.FetchDependencies(context.Background(), "nginx", "12.3.4")
+		_, err := reg.FetchDependencies(leaderCtx, "nginx", "12.3.4")
 		leader <- err
 	}()
-	<-started
+	<-gate.started
 
 	waiter := make(chan error, 1)
 	go func() {
 		_, err := reg.FetchDependencies(context.Background(), "nginx", "12.0.0")
 		waiter <- err
 	}()
+	<-attached
+	close(gate.release)
 
-	leaderErr, waiterErr := <-leader, <-waiter
-	if leaderErr == nil || !errors.Is(leaderErr, context.DeadlineExceeded) {
+	leaderErr, waiterErr = <-leader, <-waiter
+	return leaderErr, waiterErr, 1 + len(gate.started)
+}
+
+// A client timeout on the universe download is the download's own failure,
+// so a waiting call returns it rather than starting another download.
+func TestUniverseClientTimeoutIsShared(t *testing.T) {
+	leaderCtx := context.Background()
+	leaderErr, waiterErr, requests := sharedUniverseFailure(t, 20*time.Millisecond, leaderCtx,
+		func(req *http.Request) (*http.Response, error) {
+			<-req.Context().Done()
+			return nil, req.Context().Err()
+		})
+	if !errors.Is(leaderErr, context.DeadlineExceeded) || leaderCtx.Err() != nil {
+		t.Fatalf("leader err = %v, leader context err = %v", leaderErr, leaderCtx.Err())
+	}
+	if waiterErr != leaderErr { //nolint:errorlint // the waiter must get the download's own error
+		t.Errorf("waiter err = %v, want %v", waiterErr, leaderErr)
+	}
+	if requests != 1 {
+		t.Errorf("universe requested %d times, want once", requests)
+	}
+}
+
+// A download that failed on its own is not retried by a waiter, even when
+// the downloading caller's context ends before the failure is recorded.
+func TestUniverseServerErrorIsSharedAfterLeaderCancel(t *testing.T) {
+	leaderCtx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	leaderErr, waiterErr, requests := sharedUniverseFailure(t, 0, leaderCtx,
+		func(req *http.Request) (*http.Response, error) {
+			cancel()
+			return &http.Response{
+				StatusCode: http.StatusInternalServerError,
+				Body:       http.NoBody,
+				Request:    req,
+			}, nil
+		})
+	if leaderErr == nil || errors.Is(leaderErr, context.Canceled) {
 		t.Fatalf("leader err = %v", leaderErr)
 	}
 	if waiterErr != leaderErr { //nolint:errorlint // the waiter must get the download's own error
 		t.Errorf("waiter err = %v, want %v", waiterErr, leaderErr)
 	}
-	if n := len(started); n != 0 {
-		t.Errorf("universe requested %d more times, want once", n)
+	if requests != 1 {
+		t.Errorf("universe requested %d times, want once", requests)
+	}
+}
+
+// An empty version names no listed version, even one whose URL names none.
+func TestFetchVersionEmpty(t *testing.T) {
+	s := newSupermarket(t)
+	s.docs["/api/v1/cookbooks/odd"] = `{"name": "odd", "versions": ["/api/v1/cookbooks/odd/latest"]}`
+	_, err := s.registry().FetchVersion(context.Background(), "odd", "")
+	var nf *core.NotFoundError
+	if !errors.As(err, &nf) {
+		t.Fatalf("err = %v, want NotFoundError", err)
 	}
 }

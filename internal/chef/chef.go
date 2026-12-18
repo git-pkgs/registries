@@ -47,6 +47,7 @@ type Registry struct {
 	mu       sync.Mutex
 	universe map[string]map[string]universeEntry
 	loading  *universeLoad
+	onWait   func() // test hook, run when a call waits on another's download
 }
 
 // universeLoad is a universe download in progress. done is closed once err
@@ -54,7 +55,7 @@ type Registry struct {
 type universeLoad struct {
 	done chan struct{}
 	err  error
-	// abandoned is set when the downloading caller's own context ended.
+	// abandoned is set when the downloading caller's own context ended it.
 	abandoned bool
 }
 
@@ -148,6 +149,8 @@ type versionResponse struct {
 	Supports        map[string]string `json:"supports"`
 	Dependencies    map[string]string `json:"dependencies"`
 	QualityMetrics  []qualityMetric   `json:"quality_metrics"`
+
+	url *url.URL // served from, after redirects
 }
 
 type qualityMetric struct {
@@ -375,6 +378,9 @@ func (r *Registry) FetchVersion(ctx context.Context, name, version string) (*cor
 // with underscores as dots, so only URLs naming it either way are read.
 func (r *Registry) lookupVersion(ctx context.Context, name, version string) (*cookbookResponse, versionRef, *versionResponse, error) {
 	notFound := &core.NotFoundError{Ecosystem: ecosystem, Name: name, Version: version}
+	if version == "" {
+		return nil, versionRef{}, nil, notFound
+	}
 	cb, docURL, err := r.fetchCookbook(ctx, name)
 	if err != nil {
 		return nil, versionRef{}, nil, err
@@ -445,7 +451,7 @@ func toVersion(ref versionRef, doc *versionResponse, deprecated bool) *core.Vers
 		v.PublishedAt = t
 	}
 	if doc.File != "" {
-		if u, err := ref.url.Parse(doc.File); err == nil {
+		if u, err := doc.url.Parse(doc.File); err == nil {
 			v.Artifacts = []core.Artifact{{URL: u.String(), Size: doc.TarballFileSize}}
 		}
 	}
@@ -467,9 +473,11 @@ func toVersion(ref versionRef, doc *versionResponse, deprecated bool) *core.Vers
 func (r *Registry) fetchVersionDoc(ctx context.Context, ref versionRef) (*versionResponse, error) {
 	var doc versionResponse
 	ctx = context.WithValue(ctx, listingKey{}, ref.listing)
-	if err := r.versionClient.GetJSON(ctx, ref.url.String(), &doc); err != nil {
+	final, err := r.versionClient.GetJSONWithFinalURL(ctx, ref.url.String(), &doc)
+	if err != nil {
 		return nil, err
 	}
+	doc.url = final
 	return &doc, nil
 }
 
@@ -526,6 +534,9 @@ func (r *Registry) loadUniverse(ctx context.Context) (map[string]map[string]univ
 		}
 		if load := r.loading; load != nil {
 			r.mu.Unlock()
+			if r.onWait != nil {
+				r.onWait()
+			}
 			select {
 			case <-load.done:
 				if load.err != nil && !load.abandoned {
@@ -547,7 +558,7 @@ func (r *Registry) loadUniverse(ctx context.Context) (map[string]map[string]univ
 			r.universe = universe
 		}
 		load.err = err
-		load.abandoned = err != nil && ctx.Err() != nil
+		load.abandoned = ctx.Err() != nil && errors.Is(err, ctx.Err())
 		r.mu.Unlock()
 		close(load.done)
 		return universe, err
