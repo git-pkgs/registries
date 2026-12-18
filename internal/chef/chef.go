@@ -551,14 +551,24 @@ func (r *Registry) loadUniverse(ctx context.Context) (map[string]map[string]univ
 		r.loading = load
 		r.mu.Unlock()
 
-		universe, err := r.fetchUniverse(ctx)
+		// The caller's context reaches the download only as a cancellation,
+		// so a client timeout is the one deadline the download can fail on.
+		fetchCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+		stop := context.AfterFunc(ctx, cancel)
+		universe, err := r.fetchUniverse(fetchCtx)
+		stop()
+		cancel()
+		abandoned := ctx.Err() != nil && errors.Is(err, context.Canceled)
+		if abandoned {
+			err = ctx.Err()
+		}
 		r.mu.Lock()
 		r.loading = nil
 		if err == nil {
 			r.universe = universe
 		}
 		load.err = err
-		load.abandoned = ctx.Err() != nil && errors.Is(err, ctx.Err())
+		load.abandoned = abandoned
 		r.mu.Unlock()
 		close(load.done)
 		return universe, err

@@ -808,7 +808,7 @@ func (g gatedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 // second call is waiting on it, then returns both calls' errors.
 func sharedUniverseFailure(t *testing.T, timeout time.Duration, leaderCtx context.Context,
 	finish func(*http.Request) (*http.Response, error),
-) (leaderErr, waiterErr error, requests int) {
+) (requests int, leaderErr, waiterErr error) {
 	t.Helper()
 	s := nginxServer(t)
 	gate := gatedTransport{started: make(chan struct{}, 8), release: make(chan struct{}), finish: finish}
@@ -833,14 +833,14 @@ func sharedUniverseFailure(t *testing.T, timeout time.Duration, leaderCtx contex
 	close(gate.release)
 
 	leaderErr, waiterErr = <-leader, <-waiter
-	return leaderErr, waiterErr, 1 + len(gate.started)
+	return 1 + len(gate.started), leaderErr, waiterErr
 }
 
 // A client timeout on the universe download is the download's own failure,
 // so a waiting call returns it rather than starting another download.
 func TestUniverseClientTimeoutIsShared(t *testing.T) {
 	leaderCtx := context.Background()
-	leaderErr, waiterErr, requests := sharedUniverseFailure(t, 20*time.Millisecond, leaderCtx,
+	requests, leaderErr, waiterErr := sharedUniverseFailure(t, 20*time.Millisecond, leaderCtx,
 		func(req *http.Request) (*http.Response, error) {
 			<-req.Context().Done()
 			return nil, req.Context().Err()
@@ -861,7 +861,7 @@ func TestUniverseClientTimeoutIsShared(t *testing.T) {
 func TestUniverseServerErrorIsSharedAfterLeaderCancel(t *testing.T) {
 	leaderCtx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	leaderErr, waiterErr, requests := sharedUniverseFailure(t, 0, leaderCtx,
+	requests, leaderErr, waiterErr := sharedUniverseFailure(t, 0, leaderCtx,
 		func(req *http.Request) (*http.Response, error) {
 			cancel()
 			return &http.Response{
@@ -872,6 +872,52 @@ func TestUniverseServerErrorIsSharedAfterLeaderCancel(t *testing.T) {
 		})
 	if leaderErr == nil || errors.Is(leaderErr, context.Canceled) {
 		t.Fatalf("leader err = %v", leaderErr)
+	}
+	if waiterErr != leaderErr { //nolint:errorlint // the waiter must get the download's own error
+		t.Errorf("waiter err = %v, want %v", waiterErr, leaderErr)
+	}
+	if requests != 1 {
+		t.Errorf("universe requested %d times, want once", requests)
+	}
+}
+
+// expiringContext is a context whose deadline the test ends by hand.
+type expiringContext struct {
+	context.Context
+	done   chan struct{}
+	expire func()
+}
+
+func newExpiringContext() *expiringContext {
+	c := &expiringContext{Context: context.Background(), done: make(chan struct{})}
+	c.expire = sync.OnceFunc(func() { close(c.done) })
+	return c
+}
+
+func (c *expiringContext) Done() <-chan struct{} { return c.done }
+
+func (c *expiringContext) Err() error {
+	select {
+	case <-c.done:
+		return context.DeadlineExceeded
+	default:
+		return nil
+	}
+}
+
+// A client timeout stays the download's own failure when the downloading
+// caller's deadline passes before it is recorded.
+func TestUniverseClientTimeoutIsSharedAfterLeaderDeadline(t *testing.T) {
+	leaderCtx := newExpiringContext()
+	requests, leaderErr, waiterErr := sharedUniverseFailure(t, 20*time.Millisecond, leaderCtx,
+		func(req *http.Request) (*http.Response, error) {
+			<-req.Context().Done()
+			err := req.Context().Err()
+			leaderCtx.expire()
+			return nil, err
+		})
+	if !errors.Is(leaderErr, context.DeadlineExceeded) || leaderCtx.Err() == nil {
+		t.Fatalf("leader err = %v, leader context err = %v", leaderErr, leaderCtx.Err())
 	}
 	if waiterErr != leaderErr { //nolint:errorlint // the waiter must get the download's own error
 		t.Errorf("waiter err = %v, want %v", waiterErr, leaderErr)
