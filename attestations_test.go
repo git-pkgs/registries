@@ -1,0 +1,203 @@
+package registries_test
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"reflect"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/git-pkgs/registries"
+)
+
+func purlFor(typ, name, version, server string) string {
+	return "pkg:" + typ + "/" + name + "@" + version + "?repository_url=" + url.QueryEscape(server)
+}
+
+func TestNPMAttestationDiscoveryAndFetch(t *testing.T) {
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/@scope/demo":
+			_, _ = w.Write([]byte(`{"versions":{
+				"1.0.0":{"dist":{"integrity":"sha512-abc","tarball":"` + server.URL + `/@scope/demo/-/demo-1.0.0.tgz",
+					"attestations":{"url":"` + server.URL + `/-/npm/v1/attestations/@scope/demo@1.0.0",
+					"provenance":{"predicateType":"https://slsa.dev/provenance/v1"}}}},
+				"2.0.0":{"dist":{"integrity":"sha512-def","tarball":"` + server.URL + `/@scope/demo/-/demo-2.0.0.tgz"}}}}`))
+		case "/-/npm/v1/attestations/@scope/demo@1.0.0":
+			_, _ = w.Write([]byte(`{"attestations":[
+				{"predicateType":"https://github.com/npm/attestation/tree/main/specs/publish/v0.1","bundle":{"n":1}},
+				{"predicateType":"https://slsa.dev/provenance/v1","bundle":{"n":2}}]}`))
+		default:
+			t.Errorf("unexpected path: %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	client := registries.DefaultClient()
+	ctx := context.Background()
+
+	refs, err := registries.DiscoverAttestationsFromPURL(ctx, purlFor("npm", "@scope/demo", "1.0.0", server.URL), client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []registries.AttestationRef{{
+		Kind:          registries.AttestationKindNPM,
+		Filename:      "demo-1.0.0.tgz",
+		Integrity:     "sha512-abc",
+		URL:           server.URL + "/-/npm/v1/attestations/@scope/demo@1.0.0",
+		PredicateType: "https://slsa.dev/provenance/v1",
+	}}
+	if !reflect.DeepEqual(refs, want) {
+		t.Fatalf("got %+v\nwant %+v", refs, want)
+	}
+
+	evidence, err := registries.FetchAttestation(ctx, refs[0], client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(evidence.Bundles) != 2 {
+		t.Fatalf("kept %d bundles, want both", len(evidence.Bundles))
+	}
+	if !strings.Contains(string(evidence.Raw), `"n":2`) || evidence.Ref.Filename != "demo-1.0.0.tgz" {
+		t.Fatalf("raw response or reference not kept: %+v", evidence)
+	}
+
+	none, err := registries.DiscoverAttestationsFromPURL(ctx, purlFor("npm", "@scope/demo", "2.0.0", server.URL), client)
+	if err != nil || none == nil || len(none) != 0 {
+		t.Fatalf("no advertised evidence must be an empty result, got %v, %v", none, err)
+	}
+}
+
+func pypiServer(t *testing.T, provenance *atomic.Bool) *httptest.Server {
+	t.Helper()
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/pypi/demo-pkg/1.0/json":
+			_, _ = w.Write([]byte(`{"urls":[{"filename":"demo_pkg-1.0-py3-none-any.whl"},{"filename":"demo_pkg-1.0.tar.gz"}]}`))
+		case "/simple/demo-pkg/":
+			if got := r.Header.Get("Accept"); !strings.Contains(got, "application/vnd.pypi.simple.v1+json") {
+				t.Errorf("Accept = %q", got)
+			}
+			wheelProvenance := server.URL + "/integrity/demo-pkg/1.0/demo_pkg-1.0-py3-none-any.whl/provenance"
+			sdistProvenance := ""
+			if provenance != nil && provenance.Load() {
+				sdistProvenance = server.URL + "/integrity/demo-pkg/1.0/demo_pkg-1.0.tar.gz/provenance"
+			}
+			_, _ = w.Write([]byte(`{"files":[
+				{"filename":"demo_pkg-0.9-py3-none-any.whl","hashes":{"sha256":"old"},"provenance":"` + server.URL + `/other"},
+				{"filename":"demo_pkg-1.0-py3-none-any.whl","hashes":{"sha256":"aaa"},"provenance":"` + wheelProvenance + `"},
+				{"filename":"demo_pkg-1.0.tar.gz","hashes":{"sha256":"bbb"},"provenance":"` + sdistProvenance + `"}]}`))
+		case "/integrity/demo-pkg/1.0/demo_pkg-1.0-py3-none-any.whl/provenance":
+			_, _ = w.Write([]byte(`{"version":1,"attestation_bundles":[{"publisher":{"kind":"GitHub"},"attestations":[{}]},{"publisher":{"kind":"Other"},"attestations":[{}]}]}`))
+		default:
+			t.Errorf("unexpected path: %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	return server
+}
+
+func TestPyPIAttestationDiscoveryPerFileAndRefresh(t *testing.T) {
+	var published atomic.Bool
+	server := pypiServer(t, &published)
+	defer server.Close()
+	client := registries.DefaultClient()
+	ctx := context.Background()
+	purl := purlFor("pypi", "demo-pkg", "1.0", server.URL)
+
+	refs, err := registries.DiscoverAttestationsFromPURL(ctx, purl, client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(refs) != 1 || refs[0].Filename != "demo_pkg-1.0-py3-none-any.whl" || refs[0].Integrity != "sha256-aaa" ||
+		refs[0].Kind != registries.AttestationKindPyPI {
+		t.Fatalf("only the wheel of 1.0 advertises provenance, got %+v", refs)
+	}
+
+	published.Store(true) // PEP 740: provenance can be added after publication
+	refs, err = registries.DiscoverAttestationsFromPURL(ctx, purl, client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(refs) != 2 {
+		t.Fatalf("refresh should find the sdist provenance, got %+v", refs)
+	}
+
+	evidence, err := registries.FetchAttestation(ctx, refs[0], client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(evidence.Bundles) != 2 {
+		t.Fatalf("kept %d bundles, want both", len(evidence.Bundles))
+	}
+}
+
+func TestAttestationDiscoveryErrors(t *testing.T) {
+	ctx := context.Background()
+	client := registries.DefaultClient()
+
+	t.Run("unsupported ecosystem", func(t *testing.T) {
+		_, err := registries.DiscoverAttestationsFromPURL(ctx, "pkg:cargo/serde@1.0.0", client)
+		if !errors.Is(err, registries.ErrAttestationsUnsupported) {
+			t.Fatalf("got %v", err)
+		}
+	})
+	t.Run("no version", func(t *testing.T) {
+		if _, err := registries.DiscoverAttestationsFromPURL(ctx, "pkg:pypi/demo-pkg", client); err == nil {
+			t.Fatal("want an error")
+		}
+	})
+	for _, tc := range []struct {
+		name   string
+		status int
+	}{{"unknown release", http.StatusNotFound}, {"request failure", http.StatusForbidden}} {
+		t.Run("pypi "+tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.status)
+			}))
+			defer server.Close()
+			refs, err := registries.DiscoverAttestationsFromPURL(ctx, purlFor("pypi", "demo-pkg", "1.0", server.URL), client)
+			if err == nil || refs != nil {
+				t.Fatalf("a failed request must not look like no evidence, got %v, %v", refs, err)
+			}
+			var notFound *registries.NotFoundError
+			if got := errors.As(err, &notFound); got != (tc.status == http.StatusNotFound) {
+				t.Fatalf("not-found = %v for %v", got, err)
+			}
+		})
+	}
+	t.Run("pypi simple index failure", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, "/simple/") {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			_, _ = w.Write([]byte(`{"urls":[{"filename":"demo_pkg-1.0.tar.gz"}]}`))
+		}))
+		defer server.Close()
+		if refs, err := registries.DiscoverAttestationsFromPURL(ctx, purlFor("pypi", "demo-pkg", "1.0", server.URL), client); err == nil {
+			t.Fatalf("want an error, got %v", refs)
+		}
+	})
+	t.Run("fetch failure and bad kind", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusInternalServerError)
+		}))
+		defer server.Close()
+		ref := registries.AttestationRef{Kind: registries.AttestationKindNPM, URL: server.URL}
+		if _, err := registries.FetchAttestation(ctx, ref, client); err == nil {
+			t.Fatal("want an error")
+		}
+		ok := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`{}`)) }))
+		defer ok.Close()
+		if _, err := registries.FetchAttestation(ctx, registries.AttestationRef{Kind: "x", URL: ok.URL}, client); err == nil {
+			t.Fatal("want an error for an unknown kind")
+		}
+	})
+}
