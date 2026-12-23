@@ -3,6 +3,7 @@ package registries_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -223,6 +224,65 @@ func TestAttestationDiscoveryErrors(t *testing.T) {
 			t.Errorf("bundles = %d, want 1", len(evidence.Bundles))
 		}
 	})
+}
+
+func TestPyPIAttestationDiscoveryStreamsIndexLargerThanResponseLimit(t *testing.T) {
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/pypi/big/1.0/json":
+			_, _ = w.Write([]byte(`{"urls":[{"filename":"big-1.0.tar.gz"},{"filename":"big-1.0-py3-none-any.whl"}]}`))
+		case "/simple/big/":
+			var b strings.Builder
+			b.WriteString(`{"meta":{"api-version":"1.0"},"name":"big","files":[`)
+			for i := 0; i < 400; i++ {
+				fmt.Fprintf(&b, `{"filename":"big-0.%d.tar.gz","url":"https://example.invalid/%d","hashes":{"sha256":"aa"},"provenance":"https://example.invalid/p/%d"},`, i, i, i)
+			}
+			fmt.Fprintf(&b, `{"filename":"big-1.0.tar.gz","hashes":{"sha256":"bb"},"provenance":"%s/p/sdist"},`, server.URL)
+			fmt.Fprintf(&b, `{"filename":"big-1.0-py3-none-any.whl","hashes":{"sha256":"cc"},"provenance":"%s/p/wheel"}`, server.URL)
+			b.WriteString(`],"versions":["1.0"]}`)
+			_, _ = w.Write([]byte(b.String()))
+		default:
+			t.Errorf("unexpected path: %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	client := registries.NewClient(registries.WithMaxResponseSize(4096))
+	refs, err := registries.DiscoverAttestationsFromPURL(context.Background(), purlFor("pypi", "big", "1.0", server.URL), client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(refs) != 2 || refs[0].Filename != "big-1.0.tar.gz" || refs[1].Filename != "big-1.0-py3-none-any.whl" {
+		t.Fatalf("refs = %+v, want the sdist and the wheel", refs)
+	}
+	if refs[0].Integrity != "sha256-bb" || refs[1].URL != server.URL+"/p/wheel" {
+		t.Errorf("refs = %+v", refs)
+	}
+}
+
+func TestPyPIAttestationDiscoveryToleratesIndexShapes(t *testing.T) {
+	for name, index := range map[string]string{
+		"no files key": `{"name":"x"}`,
+		"null files":   `{"files":null,"name":"x"}`,
+		"empty files":  `{"files":[]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasPrefix(r.URL.Path, "/simple/") {
+					_, _ = w.Write([]byte(index))
+					return
+				}
+				_, _ = w.Write([]byte(`{"urls":[{"filename":"x-1.0.tar.gz"}]}`))
+			}))
+			defer server.Close()
+			refs, err := registries.DiscoverAttestationsFromPURL(context.Background(), purlFor("pypi", "x", "1.0", server.URL), registries.DefaultClient())
+			if err != nil || refs == nil || len(refs) != 0 {
+				t.Errorf("refs = %#v, err = %v, want an empty non-nil slice", refs, err)
+			}
+		})
+	}
 }
 
 func TestPyPIAttestationNameNormalizationAndDigestFallback(t *testing.T) {

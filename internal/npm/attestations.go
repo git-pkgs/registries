@@ -8,10 +8,7 @@ import (
 	"github.com/git-pkgs/registries/internal/core"
 )
 
-// DiscoverAttestations returns the attestation reference npm advertises in
-// dist.attestations for one version. npm publishes one tarball per version, so
-// the result has at most one entry. It is empty when the version has no
-// pointer.
+// DiscoverAttestations returns the dist.attestations reference; npm publishes one tarball per version.
 func (r *Registry) DiscoverAttestations(ctx context.Context, name, version string) ([]core.AttestationRef, error) {
 	var info versionInfo
 	var found bool

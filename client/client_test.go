@@ -421,3 +421,25 @@ func TestGetJSONWithFinalURL(t *testing.T) {
 		t.Errorf("final URL = %v, want /moved/doc.json", final)
 	}
 }
+
+func TestStreamJSONTextWithHeadersSendsHeaders(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("Accept"); got != "application/vnd.test+json" {
+			t.Errorf("Accept = %q", got)
+		}
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+
+	var value struct {
+		OK bool `json:"ok"`
+	}
+	headers := http.Header{}
+	headers.Set("Accept", "application/vnd.test+json")
+	err := NewClient().StreamJSONTextWithHeaders(context.Background(), srv.URL, headers, func(dec *jsontext.Decoder) error {
+		return jsonv2.UnmarshalDecode(dec, &value, json.DefaultOptionsV1())
+	})
+	if err != nil || !value.OK {
+		t.Fatalf("err = %v, value = %+v", err, value)
+	}
+}

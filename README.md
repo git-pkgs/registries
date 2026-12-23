@@ -71,7 +71,7 @@ fmt.Println(latest.PublishedAt)
 // Nothing is verified; the bundles are returned as published.
 refs, err := registries.DiscoverAttestationsFromPURL(ctx, "pkg:npm/sigstore@2.3.0", nil)
 if errors.Is(err, registries.ErrAttestationsUnsupported) {
-    // this ecosystem does not publish attestations
+    // discovery is not implemented for this ecosystem
 }
 for _, ref := range refs {
     evidence, err := registries.FetchAttestation(ctx, ref, nil)

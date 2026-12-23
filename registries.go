@@ -112,9 +112,7 @@ const (
 	AttestationKindPyPI = core.AttestationKindPyPI
 )
 
-// ErrAttestationsUnsupported is returned when an ecosystem has no per-file
-// attestation discovery. A registry that supports discovery but advertises
-// nothing returns an empty slice and a nil error instead.
+// ErrAttestationsUnsupported means the ecosystem has no attestation discovery.
 var ErrAttestationsUnsupported = core.ErrAttestationsUnsupported
 
 // Re-export errors
@@ -235,11 +233,7 @@ func FetchVersionFromPURL(ctx context.Context, purl string, c *Client) (*Version
 	return core.FetchVersionFromPURL(ctx, purl, c)
 }
 
-// DiscoverAttestationsFromPURL lists the attestation references a registry
-// advertises for the files of a versioned PURL. It only reads references:
-// call FetchAttestation to download the evidence, and verify it separately.
-// Evidence can be added after a file is published, so call it again to refresh.
-// It returns ErrAttestationsUnsupported for ecosystems without discovery.
+// DiscoverAttestationsFromPURL lists the attestation references advertised for a versioned PURL.
 func DiscoverAttestationsFromPURL(ctx context.Context, purl string, c *Client) ([]AttestationRef, error) {
 	return core.DiscoverAttestationsFromPURL(ctx, purl, c)
 }

@@ -2,6 +2,9 @@ package pypi
 
 import (
 	"context"
+	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -11,10 +14,6 @@ import (
 )
 
 const simpleJSONAccept = "application/vnd.pypi.simple.v1+json"
-
-type simpleIndex struct {
-	Files []simpleFile `json:"files"`
-}
 
 type simpleFile struct {
 	Filename   string            `json:"filename"`
@@ -30,12 +29,8 @@ type versionFiles struct {
 }
 
 // DiscoverAttestations returns one reference for every file of a version that
-// the PyPI Simple API (PEP 691) advertises a provenance URL for. Files
-// without a "provenance" link are left out. PEP 740 lets provenance be added
-// after a file is published, so call it again to refresh.
-//
-// The file list comes from the version's JSON metadata and the provenance
-// links from the Simple index, which the project JSON does not carry.
+// the PyPI Simple API (PEP 691) advertises a provenance URL for.
+// The file list comes from the version JSON because the Simple index lists every release.
 func (r *Registry) DiscoverAttestations(ctx context.Context, name, version string) ([]core.AttestationRef, error) {
 	var files versionFiles
 	versionURL := fmt.Sprintf("%s/pypi/%s/%s/json", r.baseURL, url.PathEscape(normalizeName(name)), url.PathEscape(version))
@@ -50,28 +45,28 @@ func (r *Registry) DiscoverAttestations(ctx context.Context, name, version strin
 		wanted[f.Filename] = true
 	}
 
-	var index simpleIndex
 	simpleURL := fmt.Sprintf("%s/simple/%s/", r.baseURL, url.PathEscape(normalizeName(name)))
 	headers := http.Header{}
 	headers.Set("Accept", simpleJSONAccept)
-	if _, err := r.client.GetJSONWithHeaders(ctx, simpleURL, headers, &index); err != nil {
+	refs := []core.AttestationRef{}
+	err := r.client.StreamJSONTextWithHeaders(ctx, simpleURL, headers, func(dec *jsontext.Decoder) error {
+		return streamSimpleFiles(dec, func(f simpleFile) {
+			if !wanted[f.Filename] || f.Provenance == "" {
+				return
+			}
+			refs = append(refs, core.AttestationRef{
+				Kind:      core.AttestationKindPyPI,
+				Filename:  f.Filename,
+				Integrity: simpleIntegrity(f.Hashes),
+				URL:       f.Provenance,
+			})
+		})
+	})
+	if err != nil {
 		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
 			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name}
 		}
 		return nil, err
-	}
-
-	refs := []core.AttestationRef{}
-	for _, f := range index.Files {
-		if !wanted[f.Filename] || f.Provenance == "" {
-			continue
-		}
-		refs = append(refs, core.AttestationRef{
-			Kind:      core.AttestationKindPyPI,
-			Filename:  f.Filename,
-			Integrity: simpleIntegrity(f.Hashes),
-			URL:       f.Provenance,
-		})
 	}
 	return refs, nil
 }
@@ -93,4 +88,49 @@ func simpleIntegrity(hashes map[string]string) string {
 	}
 	sort.Strings(algorithms)
 	return algorithms[0] + "-" + hashes[algorithms[0]]
+}
+
+// streamSimpleFiles decodes the "files" array of a Simple index one element at
+// a time, so an index of tens of MB is never held whole.
+func streamSimpleFiles(dec *jsontext.Decoder, each func(simpleFile)) error {
+	if err := expectDelim(dec, '{'); err != nil {
+		return err
+	}
+	for dec.PeekKind() != '}' {
+		tok, err := dec.ReadToken()
+		if err != nil {
+			return err
+		}
+		if tok.String() != "files" || dec.PeekKind() != '[' {
+			if err := dec.SkipValue(); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := expectDelim(dec, '['); err != nil {
+			return err
+		}
+		for dec.PeekKind() != ']' {
+			var f simpleFile
+			if err := jsonv2.UnmarshalDecode(dec, &f, json.DefaultOptionsV1()); err != nil {
+				return err
+			}
+			each(f)
+		}
+		if err := expectDelim(dec, ']'); err != nil {
+			return err
+		}
+	}
+	return expectDelim(dec, '}')
+}
+
+func expectDelim(dec *jsontext.Decoder, want jsontext.Kind) error {
+	tok, err := dec.ReadToken()
+	if err != nil {
+		return err
+	}
+	if tok.Kind() != want {
+		return fmt.Errorf("pypi simple index: expected %q, got %v", want, tok)
+	}
+	return nil
 }
