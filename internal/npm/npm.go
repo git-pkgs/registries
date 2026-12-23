@@ -396,6 +396,15 @@ func (r *Registry) FetchVersion(ctx context.Context, name, version string) (*cor
 	return &result, nil
 }
 
+// distIntegrity returns the SRI integrity string, or the legacy shasum as
+// "sha1-<hex>" when the version publishes no integrity field.
+func distIntegrity(integrity, shasum string) string {
+	if integrity == "" && shasum != "" {
+		return "sha1-" + shasum
+	}
+	return integrity
+}
+
 func makeVersion(num string, v versionInfo, timeStr string) core.Version {
 	var publishedAt time.Time
 	if timeStr != "" {
@@ -407,10 +416,7 @@ func makeVersion(num string, v versionInfo, timeStr string) core.Version {
 		status = core.StatusDeprecated
 	}
 
-	integrity := v.Dist.Integrity
-	if integrity == "" && v.Dist.Shasum != "" {
-		integrity = "sha1-" + v.Dist.Shasum
-	}
+	integrity := distIntegrity(v.Dist.Integrity, v.Dist.Shasum)
 
 	return core.Version{
 		Number:      num,

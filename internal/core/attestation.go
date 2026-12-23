@@ -90,18 +90,8 @@ func DiscoverAttestationsFromPURL(ctx context.Context, purlStr string, client *C
 // FetchAttestation downloads the evidence behind ref through client, so its
 // retries, rate limits and response limits apply. Destination checks (blocking
 // private and loopback addresses) apply only to a client built with
-// WithSafeHTTP. It does not verify anything.
+// WithSafeHTTP. A nil client means DefaultClient(). It does not verify anything.
 func FetchAttestation(ctx context.Context, ref AttestationRef, client *Client) (*AttestationEvidence, error) {
-	if client == nil {
-		return nil, errors.New("attestation fetch needs a client")
-	}
-	headers := http.Header{}
-	headers.Set("Accept", "application/json")
-	body, _, err := client.GetBodyWithHeaders(ctx, ref.URL, headers)
-	if err != nil {
-		return nil, err
-	}
-
 	var field string
 	switch ref.Kind {
 	case AttestationKindNPM:
@@ -110,6 +100,15 @@ func FetchAttestation(ctx context.Context, ref AttestationRef, client *Client) (
 		field = "attestation_bundles"
 	default:
 		return nil, fmt.Errorf("unknown attestation kind %q", ref.Kind)
+	}
+	if client == nil {
+		client = DefaultClient()
+	}
+	headers := http.Header{}
+	headers.Set("Accept", "application/json")
+	body, _, err := client.GetBodyWithHeaders(ctx, ref.URL, headers)
+	if err != nil {
+		return nil, err
 	}
 	var doc map[string]json.RawMessage
 	if err := json.Unmarshal(body, &doc); err != nil {

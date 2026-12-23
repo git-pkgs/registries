@@ -67,6 +67,17 @@ latest, err := registries.FetchLatestVersionFromPURL(ctx, "pkg:cargo/serde", nil
 fmt.Println(latest.Number)      // e.g., "1.0.197"
 fmt.Println(latest.PublishedAt)
 
+// Discover the attestation evidence a registry advertises, then fetch it.
+// Nothing is verified; the bundles are returned as published.
+refs, err := registries.DiscoverAttestationsFromPURL(ctx, "pkg:npm/sigstore@2.3.0", nil)
+if errors.Is(err, registries.ErrAttestationsUnsupported) {
+    // this ecosystem does not publish attestations
+}
+for _, ref := range refs {
+    evidence, err := registries.FetchAttestation(ctx, ref, nil)
+    fmt.Println(ref.Filename, ref.Kind, len(evidence.Bundles))
+}
+
 // Apply the same policy to versions fetched elsewhere
 cargoPackage, err := registries.FetchPackageFromPURL(ctx, "pkg:cargo/serde", nil)
 cargoRegistry, cargoName, _, err := registries.NewFromPURL("pkg:cargo/serde", nil)

@@ -5,9 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
 	"sort"
-	"strings"
 
 	"github.com/git-pkgs/registries/internal/core"
 )
@@ -40,7 +38,7 @@ type versionFiles struct {
 // links from the Simple index, which the project JSON does not carry.
 func (r *Registry) DiscoverAttestations(ctx context.Context, name, version string) ([]core.AttestationRef, error) {
 	var files versionFiles
-	versionURL := fmt.Sprintf("%s/pypi/%s/%s/json", r.baseURL, url.PathEscape(simpleProjectName(name)), url.PathEscape(version))
+	versionURL := fmt.Sprintf("%s/pypi/%s/%s/json", r.baseURL, url.PathEscape(normalizeName(name)), url.PathEscape(version))
 	if err := r.client.GetJSON(ctx, versionURL, &files); err != nil {
 		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
 			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name, Version: version}
@@ -53,7 +51,7 @@ func (r *Registry) DiscoverAttestations(ctx context.Context, name, version strin
 	}
 
 	var index simpleIndex
-	simpleURL := fmt.Sprintf("%s/simple/%s/", r.baseURL, url.PathEscape(simpleProjectName(name)))
+	simpleURL := fmt.Sprintf("%s/simple/%s/", r.baseURL, url.PathEscape(normalizeName(name)))
 	headers := http.Header{}
 	headers.Set("Accept", simpleJSONAccept)
 	if _, err := r.client.GetJSONWithHeaders(ctx, simpleURL, headers, &index); err != nil {
@@ -76,14 +74,6 @@ func (r *Registry) DiscoverAttestations(ctx context.Context, name, version strin
 		})
 	}
 	return refs, nil
-}
-
-var separatorRun = regexp.MustCompile(`[-_.]+`)
-
-// simpleProjectName is the PEP 503 normalized name the Simple API is served
-// under: lowercase, with each run of "-", "_" and "." collapsed to one "-".
-func simpleProjectName(name string) string {
-	return separatorRun.ReplaceAllString(strings.ToLower(name), "-")
 }
 
 // simpleIntegrity returns "algorithm-hex" for a file's published hashes,

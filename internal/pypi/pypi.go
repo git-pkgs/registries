@@ -187,12 +187,13 @@ func parseKeywords(keywords string) []string {
 	return strings.Fields(keywords)
 }
 
+// normalizeName is the PEP 503 normalized name: lowercase, with each run of
+// "-", "_" and "." collapsed to one "-".
 func normalizeName(name string) string {
-	name = strings.ToLower(name)
-	name = strings.ReplaceAll(name, "_", "-")
-	name = strings.ReplaceAll(name, ".", "-")
-	return name
+	return separatorRun.ReplaceAllString(strings.ToLower(name), "-")
 }
+
+var separatorRun = regexp.MustCompile(`[-_.]+`)
 
 func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Version, error) {
 	url := fmt.Sprintf("%s/pypi/%s/json", r.baseURL, url.PathEscape(name))

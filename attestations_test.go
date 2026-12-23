@@ -194,10 +194,26 @@ func TestAttestationDiscoveryErrors(t *testing.T) {
 		if _, err := registries.FetchAttestation(ctx, ref, client); err == nil {
 			t.Fatal("want an error")
 		}
-		ok := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`{}`)) }))
+		ok := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			t.Errorf("an unknown kind must be rejected before any request, got %s", r.URL.Path)
+			_, _ = w.Write([]byte(`{}`))
+		}))
 		defer ok.Close()
 		if _, err := registries.FetchAttestation(ctx, registries.AttestationRef{Kind: "x", URL: ok.URL}, client); err == nil {
 			t.Fatal("want an error for an unknown kind")
+		}
+	})
+	t.Run("nil client uses the default client", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(`{"attestations":[{"predicateType":"p"}]}`))
+		}))
+		defer server.Close()
+		evidence, err := registries.FetchAttestation(ctx, registries.AttestationRef{Kind: registries.AttestationKindNPM, URL: server.URL}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(evidence.Bundles) != 1 {
+			t.Errorf("bundles = %d, want 1", len(evidence.Bundles))
 		}
 	})
 }

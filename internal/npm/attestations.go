@@ -25,10 +25,7 @@ func (r *Registry) DiscoverAttestations(ctx context.Context, name, version strin
 	if ref == nil || ref.URL == "" {
 		return []core.AttestationRef{}, nil
 	}
-	integrity := info.Dist.Integrity
-	if integrity == "" && info.Dist.Shasum != "" {
-		integrity = "sha1-" + info.Dist.Shasum
-	}
+	integrity := distIntegrity(info.Dist.Integrity, info.Dist.Shasum)
 	return []core.AttestationRef{{
 		Kind:          core.AttestationKindNPM,
 		Filename:      tarballFilename(info.Dist.Tarball),
