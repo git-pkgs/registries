@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
+	"sort"
+	"strings"
 
 	"github.com/git-pkgs/registries/internal/core"
 )
@@ -37,7 +40,7 @@ type versionFiles struct {
 // links from the Simple index, which the project JSON does not carry.
 func (r *Registry) DiscoverAttestations(ctx context.Context, name, version string) ([]core.AttestationRef, error) {
 	var files versionFiles
-	versionURL := fmt.Sprintf("%s/pypi/%s/%s/json", r.baseURL, url.PathEscape(name), url.PathEscape(version))
+	versionURL := fmt.Sprintf("%s/pypi/%s/%s/json", r.baseURL, url.PathEscape(simpleProjectName(name)), url.PathEscape(version))
 	if err := r.client.GetJSON(ctx, versionURL, &files); err != nil {
 		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
 			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name, Version: version}
@@ -50,7 +53,7 @@ func (r *Registry) DiscoverAttestations(ctx context.Context, name, version strin
 	}
 
 	var index simpleIndex
-	simpleURL := fmt.Sprintf("%s/simple/%s/", r.baseURL, url.PathEscape(normalizeName(name)))
+	simpleURL := fmt.Sprintf("%s/simple/%s/", r.baseURL, url.PathEscape(simpleProjectName(name)))
 	headers := http.Header{}
 	headers.Set("Accept", simpleJSONAccept)
 	if _, err := r.client.GetJSONWithHeaders(ctx, simpleURL, headers, &index); err != nil {
@@ -65,16 +68,39 @@ func (r *Registry) DiscoverAttestations(ctx context.Context, name, version strin
 		if !wanted[f.Filename] || f.Provenance == "" {
 			continue
 		}
-		var integrity string
-		if sha256, ok := f.Hashes["sha256"]; ok {
-			integrity = "sha256-" + sha256
-		}
 		refs = append(refs, core.AttestationRef{
 			Kind:      core.AttestationKindPyPI,
 			Filename:  f.Filename,
-			Integrity: integrity,
+			Integrity: simpleIntegrity(f.Hashes),
 			URL:       f.Provenance,
 		})
 	}
 	return refs, nil
+}
+
+var separatorRun = regexp.MustCompile(`[-_.]+`)
+
+// simpleProjectName is the PEP 503 normalized name the Simple API is served
+// under: lowercase, with each run of "-", "_" and "." collapsed to one "-".
+func simpleProjectName(name string) string {
+	return separatorRun.ReplaceAllString(strings.ToLower(name), "-")
+}
+
+// simpleIntegrity returns "algorithm-hex" for a file's published hashes,
+// preferring sha256 and otherwise the first algorithm by name.
+func simpleIntegrity(hashes map[string]string) string {
+	if sha256, ok := hashes["sha256"]; ok && sha256 != "" {
+		return "sha256-" + sha256
+	}
+	algorithms := make([]string, 0, len(hashes))
+	for algorithm, value := range hashes {
+		if value != "" {
+			algorithms = append(algorithms, algorithm)
+		}
+	}
+	if len(algorithms) == 0 {
+		return ""
+	}
+	sort.Strings(algorithms)
+	return algorithms[0] + "-" + hashes[algorithms[0]]
 }

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -87,8 +88,9 @@ func DiscoverAttestationsFromPURL(ctx context.Context, purlStr string, client *C
 }
 
 // FetchAttestation downloads the evidence behind ref through client, so its
-// retries, rate limits, response limits and destination checks apply. It does
-// not verify anything.
+// retries, rate limits and response limits apply. Destination checks (blocking
+// private and loopback addresses) apply only to a client built with
+// WithSafeHTTP. It does not verify anything.
 func FetchAttestation(ctx context.Context, ref AttestationRef, client *Client) (*AttestationEvidence, error) {
 	if client == nil {
 		return nil, errors.New("attestation fetch needs a client")
@@ -113,11 +115,13 @@ func FetchAttestation(ctx context.Context, ref AttestationRef, client *Client) (
 	if err := json.Unmarshal(body, &doc); err != nil {
 		return nil, fmt.Errorf("decoding %s response: %w", ref.Kind, err)
 	}
+	raw, ok := doc[field]
+	if !ok || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		return nil, fmt.Errorf("%s response has no %q array", ref.Kind, field)
+	}
 	var bundles []json.RawMessage
-	if raw, ok := doc[field]; ok {
-		if err := json.Unmarshal(raw, &bundles); err != nil {
-			return nil, fmt.Errorf("decoding %s %q: %w", ref.Kind, field, err)
-		}
+	if err := json.Unmarshal(raw, &bundles); err != nil {
+		return nil, fmt.Errorf("decoding %s %q: %w", ref.Kind, field, err)
 	}
 	return &AttestationEvidence{Ref: ref, Bundles: bundles, Raw: body}, nil
 }

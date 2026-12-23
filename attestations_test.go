@@ -201,3 +201,58 @@ func TestAttestationDiscoveryErrors(t *testing.T) {
 		}
 	})
 }
+
+func TestPyPIAttestationNameNormalizationAndDigestFallback(t *testing.T) {
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/pypi/demo-pkg/1.0/json":
+			_, _ = w.Write([]byte(`{"urls":[{"filename":"demo_pkg-1.0.tar.gz"}]}`))
+		case "/simple/demo-pkg/":
+			_, _ = w.Write([]byte(`{"files":[{"filename":"demo_pkg-1.0.tar.gz","hashes":{"sha512":"zzz","blake2b":"bbb"},"provenance":"` + server.URL + `/p"}]}`))
+		default:
+			t.Errorf("unexpected path: %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	refs, err := registries.DiscoverAttestationsFromPURL(context.Background(),
+		purlFor("pypi", "demo__pkg", "1.0", server.URL), registries.DefaultClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(refs) != 1 || refs[0].Integrity != "blake2b-bbb" {
+		t.Fatalf("want the first published digest when sha256 is absent, got %+v", refs)
+	}
+}
+
+func TestFetchAttestationRequiresTheEvidenceArray(t *testing.T) {
+	for _, tc := range []struct{ name, kind, body string }{
+		{"pypi missing", registries.AttestationKindPyPI, `{"version":1}`},
+		{"pypi null", registries.AttestationKindPyPI, `{"attestation_bundles":null}`},
+		{"npm missing", registries.AttestationKindNPM, `{}`},
+		{"npm not an array", registries.AttestationKindNPM, `{"attestations":{}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer server.Close()
+			ref := registries.AttestationRef{Kind: tc.kind, URL: server.URL}
+			if ev, err := registries.FetchAttestation(context.Background(), ref, registries.DefaultClient()); err == nil {
+				t.Fatalf("want an error, got %+v", ev)
+			}
+		})
+	}
+	t.Run("empty array is valid", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(`{"attestation_bundles":[]}`))
+		}))
+		defer server.Close()
+		ev, err := registries.FetchAttestation(context.Background(),
+			registries.AttestationRef{Kind: registries.AttestationKindPyPI, URL: server.URL}, registries.DefaultClient())
+		if err != nil || len(ev.Bundles) != 0 {
+			t.Fatalf("got %+v, %v", ev, err)
+		}
+	})
+}
