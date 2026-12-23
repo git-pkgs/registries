@@ -148,6 +148,13 @@ func TestAttestationDiscoveryErrors(t *testing.T) {
 			t.Fatalf("got %v", err)
 		}
 	})
+	t.Run("unsupported ecosystem with no registry URL", func(t *testing.T) {
+		for _, purl := range []string{"pkg:deb/debian/curl@7.88.1", "pkg:apk/alpine/curl@8.0.0", "pkg:rpm/fedora/curl@8.0.0", "pkg:helm/nginx@1.0.0", "pkg:oci/nginx@1.0.0"} {
+			if _, err := registries.DiscoverAttestationsFromPURL(ctx, purl, client); !errors.Is(err, registries.ErrAttestationsUnsupported) {
+				t.Errorf("%s: got %v, want ErrAttestationsUnsupported", purl, err)
+			}
+		}
+	})
 	t.Run("no version", func(t *testing.T) {
 		if _, err := registries.DiscoverAttestationsFromPURL(ctx, "pkg:pypi/demo-pkg", client); err == nil {
 			t.Fatal("want an error")

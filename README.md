@@ -75,6 +75,9 @@ if errors.Is(err, registries.ErrAttestationsUnsupported) {
 }
 for _, ref := range refs {
     evidence, err := registries.FetchAttestation(ctx, ref, nil)
+    if err != nil {
+        log.Fatal(err)
+    }
     fmt.Println(ref.Filename, ref.Kind, len(evidence.Bundles))
 }
 

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/git-pkgs/purl"
 )
@@ -75,6 +76,9 @@ func DiscoverAttestationsFromPURL(ctx context.Context, purlStr string, client *C
 	}
 	if p.Version == "" {
 		return nil, fmt.Errorf("PURL has no version: %s", purlStr)
+	}
+	if p.RepositoryURL() == "" && DefaultURL(p.Type) == "" && slices.Contains(SupportedEcosystems(), p.Type) {
+		return nil, fmt.Errorf("%w: %s", ErrAttestationsUnsupported, p.Type)
 	}
 	reg, err := New(p.Type, p.RepositoryURL(), client)
 	if err != nil {
