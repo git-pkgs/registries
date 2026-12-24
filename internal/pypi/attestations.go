@@ -28,8 +28,6 @@ type versionFiles struct {
 	} `json:"urls"`
 }
 
-// DiscoverAttestations returns one reference for every file of a version that
-// the PyPI Simple API (PEP 691) advertises a provenance URL for.
 // The file list comes from the version JSON because the Simple index lists every release.
 func (r *Registry) DiscoverAttestations(ctx context.Context, name, version string) ([]core.AttestationRef, error) {
 	var files versionFiles
@@ -39,6 +37,9 @@ func (r *Registry) DiscoverAttestations(ctx context.Context, name, version strin
 			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name, Version: version}
 		}
 		return nil, err
+	}
+	if files.URLs == nil {
+		return nil, fmt.Errorf("pypi version JSON for %s %s has no urls array", name, version)
 	}
 	wanted := make(map[string]bool, len(files.URLs))
 	for _, f := range files.URLs {
@@ -96,17 +97,22 @@ func streamSimpleFiles(dec *jsontext.Decoder, each func(simpleFile)) error {
 	if err := expectDelim(dec, '{'); err != nil {
 		return err
 	}
+	sawFiles := false
 	for dec.PeekKind() != '}' {
 		tok, err := dec.ReadToken()
 		if err != nil {
 			return err
 		}
-		if tok.String() != "files" || dec.PeekKind() != '[' {
+		if tok.String() != "files" {
 			if err := dec.SkipValue(); err != nil {
 				return err
 			}
 			continue
 		}
+		if dec.PeekKind() != '[' {
+			return fmt.Errorf("pypi simple index: files is not an array")
+		}
+		sawFiles = true
 		if err := expectDelim(dec, '['); err != nil {
 			return err
 		}
@@ -120,6 +126,9 @@ func streamSimpleFiles(dec *jsontext.Decoder, each func(simpleFile)) error {
 		if err := expectDelim(dec, ']'); err != nil {
 			return err
 		}
+	}
+	if !sawFiles {
+		return fmt.Errorf("pypi simple index: no files array")
 	}
 	return expectDelim(dec, '}')
 }

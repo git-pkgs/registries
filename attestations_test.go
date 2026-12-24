@@ -262,22 +262,39 @@ func TestPyPIAttestationDiscoveryStreamsIndexLargerThanResponseLimit(t *testing.
 	}
 }
 
-func TestPyPIAttestationDiscoveryToleratesIndexShapes(t *testing.T) {
-	for name, index := range map[string]string{
-		"no files key": `{"name":"x"}`,
-		"null files":   `{"files":null,"name":"x"}`,
-		"empty files":  `{"files":[]}`,
+func TestPyPIAttestationDiscoveryChecksIndexShapes(t *testing.T) {
+	for name, tc := range map[string]struct {
+		index   string
+		urls    string
+		wantErr bool
+	}{
+		"empty files":       {`{"files":[]}`, `{"urls":[{"filename":"x-1.0.tar.gz"}]}`, false},
+		"no files key":      {`{"name":"x"}`, `{"urls":[{"filename":"x-1.0.tar.gz"}]}`, true},
+		"null files":        {`{"files":null,"name":"x"}`, `{"urls":[{"filename":"x-1.0.tar.gz"}]}`, true},
+		"files is object":   {`{"files":{}}`, `{"urls":[{"filename":"x-1.0.tar.gz"}]}`, true},
+		"files is scalar":   {`{"files":"x"}`, `{"urls":[{"filename":"x-1.0.tar.gz"}]}`, true},
+		"empty object":      {`{}`, `{"urls":[{"filename":"x-1.0.tar.gz"}]}`, true},
+		"empty urls":        {`{"files":[]}`, `{"urls":[]}`, false},
+		"no urls key":       {`{"files":[]}`, `{"info":{}}`, true},
+		"null urls":         {`{"files":[]}`, `{"urls":null}`, true},
+		"urls is an object": {`{"files":[]}`, `{"urls":{}}`, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if strings.HasPrefix(r.URL.Path, "/simple/") {
-					_, _ = w.Write([]byte(index))
+					_, _ = w.Write([]byte(tc.index))
 					return
 				}
-				_, _ = w.Write([]byte(`{"urls":[{"filename":"x-1.0.tar.gz"}]}`))
+				_, _ = w.Write([]byte(tc.urls))
 			}))
 			defer server.Close()
 			refs, err := registries.DiscoverAttestationsFromPURL(context.Background(), purlFor("pypi", "x", "1.0", server.URL), registries.DefaultClient())
+			if tc.wantErr {
+				if err == nil {
+					t.Errorf("refs = %#v, want an error", refs)
+				}
+				return
+			}
 			if err != nil || refs == nil || len(refs) != 0 {
 				t.Errorf("refs = %#v, err = %v, want an empty non-nil slice", refs, err)
 			}
