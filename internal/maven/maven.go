@@ -25,6 +25,8 @@ const (
 	coordPartsWithVersion = 3
 	// searchRows is how many versions one search request returns dates for.
 	searchRows = 200
+	// defaultSearchTimeout bounds the search request, which only adds dates.
+	defaultSearchTimeout = 5 * time.Second
 )
 
 func init() {
@@ -38,10 +40,11 @@ type Registry struct {
 	// searchURL is Central's search API, which has the publish dates that
 	// maven-metadata.xml lacks. It is empty for any other repository, whose
 	// versions Central's search doesn't describe.
-	searchURL string
-	client    *core.Client
-	resolver  *pom.Resolver
-	urls      *URLs
+	searchURL     string
+	searchTimeout time.Duration
+	client        *core.Client
+	resolver      *pom.Resolver
+	urls          *URLs
 }
 
 func New(baseURL string, client *core.Client) *Registry {
@@ -49,8 +52,9 @@ func New(baseURL string, client *core.Client) *Registry {
 		baseURL = DefaultURL
 	}
 	r := &Registry{
-		baseURL: strings.TrimSuffix(baseURL, "/"),
-		client:  client,
+		baseURL:       strings.TrimSuffix(baseURL, "/"),
+		client:        client,
+		searchTimeout: defaultSearchTimeout,
 	}
 	if r.baseURL == DefaultURL {
 		r.searchURL = SearchURL
@@ -254,14 +258,17 @@ type searchDoc struct {
 }
 
 // searchDates returns the publish dates Central's search API has for the
-// newest versions of an artifact. Search only adds dates, so a failure
-// leaves them out rather than failing the lookup.
+// newest versions of an artifact. Search only adds dates, so a failure, or a
+// reply later than searchTimeout, leaves them out rather than delaying or
+// failing the lookup.
 func (r *Registry) searchDates(ctx context.Context, groupID, artifactID string) map[string]time.Time {
 	if r.searchURL == "" {
 		return nil
 	}
 	searchURL := fmt.Sprintf("%s/solrsearch/select?q=g:%s+AND+a:%s&core=gav&rows=%d&wt=json",
 		r.searchURL, url.QueryEscape(groupID), url.QueryEscape(artifactID), searchRows)
+	ctx, cancel := context.WithTimeout(ctx, r.searchTimeout)
+	defer cancel()
 	var resp searchResponse
 	if err := r.client.GetJSON(ctx, searchURL, &resp); err != nil {
 		return nil
