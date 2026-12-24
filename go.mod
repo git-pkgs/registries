@@ -1,17 +1,15 @@
 module github.com/git-pkgs/registries
 
-go 1.27
-
-toolchain go1.27.3
+go 1.27.5
 
 require (
 	github.com/ProtonMail/go-crypto v1.5.2
 	github.com/cenk/backoff v2.2.1+incompatible
 	github.com/facebookgo/clock v0.0.0-20150410010913-600d898af40a
 	github.com/git-pkgs/artifacts v0.2.1
-	github.com/git-pkgs/pom v0.1.9
-	github.com/git-pkgs/purl v0.3.0
-	github.com/git-pkgs/spdx v0.3.7
+	github.com/git-pkgs/pom v0.1.10
+	github.com/git-pkgs/purl v0.3.1
+	github.com/git-pkgs/spdx v0.3.8
 	github.com/git-pkgs/vers v0.7.2
 	github.com/klauspost/compress v1.21.0
 	github.com/opencontainers/go-digest v1.0.0
