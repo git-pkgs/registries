@@ -59,6 +59,17 @@ type (
 	// Dependency represents a package dependency.
 	Dependency = core.Dependency
 
+	// AttestationRef points at the evidence a registry advertises for one
+	// published file.
+	AttestationRef = core.AttestationRef
+
+	// AttestationEvidence is the response behind an AttestationRef.
+	AttestationEvidence = core.AttestationEvidence
+
+	// AttestationDiscoverer is implemented by registries that can list the
+	// attestation references for each file of a version.
+	AttestationDiscoverer = core.AttestationDiscoverer
+
 	// Maintainer represents a package maintainer.
 	Maintainer = core.Maintainer
 
@@ -94,6 +105,15 @@ const (
 	StatusDeprecated = core.StatusDeprecated
 	StatusRetracted  = core.StatusRetracted
 )
+
+// Attestation reference kinds.
+const (
+	AttestationKindNPM  = core.AttestationKindNPM
+	AttestationKindPyPI = core.AttestationKindPyPI
+)
+
+// ErrAttestationsUnsupported means the ecosystem has no attestation discovery.
+var ErrAttestationsUnsupported = core.ErrAttestationsUnsupported
 
 // Re-export errors
 var (
@@ -211,6 +231,17 @@ func FetchPackageFromPURL(ctx context.Context, purl string, c *Client) (*Package
 // Returns an error if the PURL doesn't include a version.
 func FetchVersionFromPURL(ctx context.Context, purl string, c *Client) (*Version, error) {
 	return core.FetchVersionFromPURL(ctx, purl, c)
+}
+
+// DiscoverAttestationsFromPURL lists the attestation references advertised for a versioned PURL.
+func DiscoverAttestationsFromPURL(ctx context.Context, purl string, c *Client) ([]AttestationRef, error) {
+	return core.DiscoverAttestationsFromPURL(ctx, purl, c)
+}
+
+// FetchAttestation downloads the evidence behind ref through c and keeps every
+// returned attestation plus the raw response. It does not verify anything.
+func FetchAttestation(ctx context.Context, ref AttestationRef, c *Client) (*AttestationEvidence, error) {
+	return core.FetchAttestation(ctx, ref, c)
 }
 
 // FetchDependenciesFromPURL fetches dependencies for a specific version using a PURL.

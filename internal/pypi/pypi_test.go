@@ -335,6 +335,8 @@ func TestNormalizeName(t *testing.T) {
 		{"typing_extensions", "typing-extensions"},
 		{"Flask.SocketIO", "flask-socketio"},
 		{"PyYAML", "pyyaml"},
+		{"demo__pkg", "demo-pkg"},
+		{"a-._b", "a-b"},
 	}
 
 	for _, tt := range tests {

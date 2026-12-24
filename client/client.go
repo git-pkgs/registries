@@ -198,7 +198,12 @@ func (c *Client) StreamJSON(ctx context.Context, url string, fn func(*json.Decod
 // options of encoding/json. fn must consume the complete JSON document;
 // trailing data and body read errors are rejected.
 func (c *Client) StreamJSONText(ctx context.Context, url string, fn func(*jsontext.Decoder) error) error {
-	resp, _, err := c.open(ctx, http.MethodGet, url, nil, nil)
+	return c.StreamJSONTextWithHeaders(ctx, url, nil, fn)
+}
+
+// StreamJSONTextWithHeaders is StreamJSONText with extra request headers.
+func (c *Client) StreamJSONTextWithHeaders(ctx context.Context, url string, headers http.Header, fn func(*jsontext.Decoder) error) error {
+	resp, _, err := c.open(ctx, http.MethodGet, url, headers, nil)
 	if err != nil {
 		return err
 	}
