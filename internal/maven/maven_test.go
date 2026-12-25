@@ -519,6 +519,43 @@ func TestFetchVersionsCentralSearchFailureKeepsVersions(t *testing.T) {
 	}
 }
 
+func TestFetchVersionsCentralSlowSearchKeepsVersions(t *testing.T) {
+	stall := 2 * time.Second
+	mux := http.NewServeMux()
+	mux.HandleFunc("/com/example/test/maven-metadata.xml", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(threeVersionMetadata))
+	})
+	mux.HandleFunc("/solrsearch/select", func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-time.After(stall):
+			http.Error(w, "too late", http.StatusServiceUnavailable)
+		}
+	})
+	failOtherRequests(t, mux)
+	server := httptest.NewServer(mux)
+	defer server.Close()
+
+	reg := centralRegistry(server)
+	reg.searchTimeout = 100 * time.Millisecond
+	start := time.Now()
+	versions, err := reg.FetchVersions(context.Background(), "com.example:test")
+	if err != nil {
+		t.Fatalf("FetchVersions failed: %v", err)
+	}
+	if elapsed := time.Since(start); elapsed >= stall/2 {
+		t.Errorf("FetchVersions took %v, want the search bounded by its own %v deadline", elapsed, reg.searchTimeout)
+	}
+	if len(versions) != 3 {
+		t.Fatalf("got %d versions, want 3", len(versions))
+	}
+	for _, v := range versions {
+		if !v.PublishedAt.IsZero() {
+			t.Errorf("%s PublishedAt = %v, want none", v.Number, v.PublishedAt)
+		}
+	}
+}
+
 // hostOnlyTransport refuses requests to any host but one and records them.
 type hostOnlyTransport struct {
 	host  string
