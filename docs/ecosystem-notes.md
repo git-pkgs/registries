@@ -217,7 +217,11 @@ Description: A system for 'declaratively' creating graphics,
 
 ## Dub (D)
 
-**API:** `https://code.dlang.org/api/packages/{name}`
+**API:** `https://code.dlang.org/api/packages/{name}/info`. The same path without `/info` returns 404.
+
+**Metadata:** Description, homepage and license are on each version, so the newest release describes the package. The repository is an object with `kind`, `owner` and `project`, where `kind` is `github`, `gitlab`, `bitbucket` or `forgejo` (hosted on codeberg.org).
+
+**Versions:** Branches appear as versions with a `~` prefix, such as `~master`.
 
 **Dependencies:** Can be string constraints or objects with version field.
 

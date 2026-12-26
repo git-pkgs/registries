@@ -1,0 +1,110 @@
+{
+ "categories": [
+  "library.web.framework",
+  "library.network",
+  "library.vibed",
+  "library.general"
+ ],
+ "dateAdded": "2013-01-17T11:52:21",
+ "documentationURL": "https://vibed.org/docs",
+ "id": "50f7d7e5f1b0ea1624000002",
+ "name": "vibe-d",
+ "owner": "4fb7e76ac2f9e3834c000000",
+ "repository": {
+  "kind": "github",
+  "owner": "vibe-d",
+  "project": "vibe.d"
+ },
+ "versions": [
+  {
+   "commitID": "953128419922a38725812fc2bbc59af70958ec36",
+   "date": "2015-05-05T15:31:12Z",
+   "dependencies": {
+    "libhttp2": "~>0.2.3"
+   },
+   "description": "Asynchronous I/O framework",
+   "homepage": "http://vibed.org/",
+   "license": "MIT",
+   "version": "~http2-botan"
+  },
+  {
+   "commitID": "3f9c7e70ec220b6286df96d0769e4e0f6f5bc594",
+   "date": "2026-11-27T08:09:35Z",
+   "dependencies": {
+    "vibe-d:http": "*",
+    "vibe-d:mail": "*",
+    "vibe-d:mongodb": "*",
+    "vibe-d:redis": "*",
+    "vibe-d:utils": "*",
+    "vibe-d:web": "*"
+   },
+   "description": "Event driven web and concurrency framework",
+   "homepage": "https://vibed.org/",
+   "license": "MIT",
+   "version": "~master"
+  },
+  {
+   "commitID": "7137a5fd21b5830ae6d5104efc270704fbb703c6",
+   "date": "2015-09-28T06:30:17Z",
+   "dependencies": {
+    "botan": {
+     "optional": true,
+     "version": "~>1.12.0"
+    },
+    "openssl": ">=1.0.0+1.0.0e"
+   },
+   "description": "Event driven web and concurrency framework",
+   "homepage": "http://vibed.org/",
+   "license": "MIT",
+   "version": "0.7.26-alpha.1"
+  },
+  {
+   "commitID": "a4dc9910fe054702a7cecff14874bed4c36c85b0",
+   "date": "2026-11-14T14:09:47Z",
+   "dependencies": {
+    "vibe-d:http": "*",
+    "vibe-d:mail": "*",
+    "vibe-d:mongodb": "*",
+    "vibe-d:redis": "*",
+    "vibe-d:utils": "*",
+    "vibe-d:web": "*"
+   },
+   "description": "Event driven web and concurrency framework",
+   "homepage": "https://vibed.org/",
+   "license": "MIT",
+   "version": "0.10.5"
+  },
+  {
+   "commitID": "ebf200dd6e0e9e7e04b81c30144fec5b97a43ad7",
+   "date": "2026-11-24T10:05:04Z",
+   "dependencies": {
+    "vibe-d:http": "*",
+    "vibe-d:mail": "*",
+    "vibe-d:mongodb": "*",
+    "vibe-d:redis": "*",
+    "vibe-d:utils": "*",
+    "vibe-d:web": "*"
+   },
+   "description": "Event driven web and concurrency framework",
+   "homepage": "https://vibed.org/",
+   "license": "MIT",
+   "version": "0.10.6"
+  },
+  {
+   "commitID": "2267270f7bfb20cfaec029c1694627c4dd2c7e10",
+   "date": "2026-11-27T10:59:42Z",
+   "dependencies": {
+    "vibe-d:http": "*",
+    "vibe-d:mail": "*",
+    "vibe-d:mongodb": "*",
+    "vibe-d:redis": "*",
+    "vibe-d:utils": "*",
+    "vibe-d:web": "*"
+   },
+   "description": "Event driven web and concurrency framework",
+   "homepage": "https://vibed.org/",
+   "license": "MIT",
+   "version": "0.10.7"
+  }
+ ]
+}

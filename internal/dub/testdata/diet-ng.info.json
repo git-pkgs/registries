@@ -1,0 +1,48 @@
+{
+ "categories": [
+  "library.web",
+  "library.data",
+  "library.i18n",
+  "library.vibed"
+ ],
+ "dateAdded": "2016-01-10T12:36:48",
+ "documentationURL": "https://vibed.org/api/",
+ "id": "56924250fb6d06c834009095",
+ "name": "diet-ng",
+ "owner": "4fb7e76ac2f9e3834c000000",
+ "repository": {
+  "kind": "github",
+  "owner": "rejectedsoftware",
+  "project": "diet-ng"
+ },
+ "versions": [
+  {
+   "commitID": "856bf6d75127955565b3b5edd9b1f4418b8ec7c3",
+   "date": "2022-04-22T09:38:43Z",
+   "description": "Next generation Diet template compiler.",
+   "license": "MIT",
+   "version": "1.8.1"
+  },
+  {
+   "commitID": "5634ce7f4eb6fd239fae872276b97509029548da",
+   "date": "2024-09-07T11:34:10Z",
+   "description": "Next generation Diet template compiler.",
+   "license": "MIT",
+   "version": "1.8.2"
+  },
+  {
+   "commitID": "232e55eb96260ae198b55f9b4daf7381bf244fc8",
+   "date": "2025-01-08T08:19:36Z",
+   "description": "Next generation Diet template compiler.",
+   "license": "MIT",
+   "version": "1.8.3"
+  },
+  {
+   "commitID": "8ac2ab606aedfc7621ec4835a93fbfef0b1d772a",
+   "date": "2025-04-30T12:47:18Z",
+   "description": "Next generation Diet template compiler.",
+   "license": "MIT",
+   "version": "1.8.4"
+  }
+ ]
+}
