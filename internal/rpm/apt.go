@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -29,6 +30,9 @@ const (
 	// The limits rpm itself puts on a header.
 	maxHeaderEntries = 1<<16 - 1
 	maxHeaderStore   = 1<<28 - 1
+	// maxHeaderValues bounds the values of a tag read here. The longest are
+	// the requirements, a few hundred in the ALT branches.
+	maxHeaderValues = 1 << 16
 
 	headerIntroSize = 16
 	headerEntrySize = 16
@@ -82,10 +86,11 @@ var (
 )
 
 // parseAptRelease returns the pkglist of each component base/release lists.
-// Branches up to p9 list MD5 checksums only; newer ones BLAKE2b as well.
+// Branches up to p9 list MD5 checksums only; newer ones BLAKE2b as well, which
+// then has to cover every pkglist.
 func parseAptRelease(data []byte) ([]*indexFile, error) {
 	var blake2bFiles, md5Files []*indexFile
-	section := ""
+	section, hasBLAKE2b := "", false
 	for line := range strings.Lines(string(data)) {
 		line = strings.TrimRight(line, "\r\n")
 		if strings.HasPrefix(line, "-----BEGIN PGP SIGNATURE") {
@@ -93,6 +98,7 @@ func parseAptRelease(data []byte) ([]*indexFile, error) {
 		}
 		if !strings.HasPrefix(line, " ") {
 			section, _, _ = strings.Cut(line, ":")
+			hasBLAKE2b = hasBLAKE2b || section == "BLAKE2b"
 			continue
 		}
 		if section != "BLAKE2b" && section != "MD5Sum" {
@@ -129,13 +135,19 @@ func parseAptRelease(data []byte) ([]*indexFile, error) {
 		file.checksumType, file.hash = "blake2b", hash
 		blake2bFiles = append(blake2bFiles, file)
 	}
-	if len(blake2bFiles) > 0 {
-		return blake2bFiles, nil
+	files := md5Files
+	if hasBLAKE2b {
+		files = blake2bFiles
+		for _, file := range md5Files {
+			if !slices.ContainsFunc(files, func(f *indexFile) bool { return f.href == file.href }) {
+				return nil, fmt.Errorf("%w: %s lists no BLAKE2b checksum of %s", ErrMalformedMetadata, aptReleasePath, file.href)
+			}
+		}
 	}
-	if len(md5Files) > 0 {
-		return md5Files, nil
+	if len(files) == 0 {
+		return nil, fmt.Errorf("%w: %s lists no %s<component>%s", ErrMalformedMetadata, aptReleasePath, pkglistPrefix, pkglistSuffix)
 	}
-	return nil, fmt.Errorf("%w: %s lists no %s<component>%s", ErrMalformedMetadata, aptReleasePath, pkglistPrefix, pkglistSuffix)
+	return files, nil
 }
 
 // parsePkglist reads the headers of a pkglist as a stream, calling fn for
@@ -143,10 +155,14 @@ func parseAptRelease(data []byte) ([]*indexFile, error) {
 func parsePkglist(r io.Reader, fn func(record)) error {
 	br := bufio.NewReader(r)
 	for {
-		h, err := readHeader(br)
+		raw, err := readHeader(br)
 		if err == io.EOF {
 			return nil
 		}
+		if err != nil {
+			return fmt.Errorf("%w: pkglist: %w", ErrMalformedMetadata, err)
+		}
+		h, err := raw.decode()
 		if err != nil {
 			return fmt.Errorf("%w: pkglist: %w", ErrMalformedMetadata, err)
 		}
@@ -158,20 +174,15 @@ func parsePkglist(r io.Reader, fn func(record)) error {
 	}
 }
 
-// header is an rpm header: tagged values in a data store.
-type header struct {
-	entries map[uint32]headerEntry
-	store   []byte
-}
-
-type headerEntry struct {
-	kind   uint32
-	offset uint32
-	count  uint32
+// rawHeader is an rpm header as it is stored: an index of tags and the data
+// they point into.
+type rawHeader struct {
+	index []byte
+	store []byte
 }
 
 // readHeader reads one header. It returns io.EOF when r ends before it.
-func readHeader(r io.Reader) (*header, error) {
+func readHeader(r io.Reader) (*rawHeader, error) {
 	var intro [headerIntroSize]byte
 	if _, err := io.ReadFull(r, intro[:]); err != nil {
 		return nil, err
@@ -196,70 +207,87 @@ func readHeader(r io.Reader) (*header, error) {
 		return nil, err
 	}
 
-	h := &header{entries: make(map[uint32]headerEntry, count), store: data.Bytes()[indexSize:]}
-	for index := data.Bytes()[:indexSize]; len(index) > 0; index = index[headerEntrySize:] {
-		h.entries[binary.BigEndian.Uint32(index)] = headerEntry{
-			kind:   binary.BigEndian.Uint32(index[4:]),
-			offset: binary.BigEndian.Uint32(index[8:]),
-			count:  binary.BigEndian.Uint32(index[12:]),
+	return &rawHeader{index: data.Bytes()[:indexSize], store: data.Bytes()[indexSize:]}, nil
+}
+
+// header holds the values of the tags read here.
+type header struct {
+	texts map[uint32][]string
+	ints  map[uint32][]uint32
+}
+
+// decode reads the values of the tags used here. A tag that is missing has
+// none; one whose values can't be read is an error, so it isn't taken for a
+// missing one.
+func (raw *rawHeader) decode() (*header, error) {
+	h := &header{texts: map[uint32][]string{}, ints: map[uint32][]uint32{}}
+	for index := raw.index; len(index) > 0; index = index[headerEntrySize:] {
+		tag := binary.BigEndian.Uint32(index)
+		kind := binary.BigEndian.Uint32(index[4:])
+		offset := int64(binary.BigEndian.Uint32(index[8:]))
+		count := int64(binary.BigEndian.Uint32(index[12:]))
+		ok := offset <= int64(len(raw.store)) && count <= maxHeaderValues
+		switch tag {
+		case tagName, tagVersion, tagRelease, tagSummary, tagLicense, tagPackager, tagURL, tagArch, tagSourceRPM,
+			tagRequireName, tagRequireVersion, tagAptFileName, tagAptMD5, tagAptBLAKE2b, tagAptDirectory:
+			if ok {
+				h.texts[tag], ok = decodeTexts(raw.store[offset:], kind, int(count))
+			}
+		case tagEpoch, tagBuildTime, tagSize, tagRequireFlags, tagAptFileSize:
+			if ok {
+				h.ints[tag], ok = decodeInts(raw.store[offset:], kind, int(count))
+			}
+		default:
+			continue
+		}
+		if !ok {
+			return nil, fmt.Errorf("rpm header tag %d can't be read", tag)
 		}
 	}
 	return h, nil
 }
 
-// texts returns the strings of a tag. Old packages have text that isn't
-// UTF-8, whose bytes are replaced.
-func (h *header) texts(tag uint32) []string {
-	entry := h.entries[tag]
-	count := entry.count
-	switch entry.kind {
-	case typeString:
-		count = 1
-	case typeStringArray, typeI18NString:
-	default:
-		return nil
-	}
-	if int64(entry.offset) > int64(len(h.store)) {
-		return nil
+// decodeTexts reads strings. Old packages have text that isn't UTF-8, whose
+// bytes are replaced.
+func decodeTexts(store []byte, kind uint32, count int) ([]string, bool) {
+	if kind != typeString && kind != typeStringArray && kind != typeI18NString {
+		return nil, false
 	}
 	var values []string
-	rest := h.store[entry.offset:]
 	for range count {
-		value, after, ok := bytes.Cut(rest, []byte{0})
+		value, rest, ok := bytes.Cut(store, []byte{0})
 		if !ok {
-			break
+			return nil, false
 		}
 		values = append(values, strings.ToValidUTF8(string(value), "\uFFFD"))
-		rest = after
+		store = rest
 	}
-	return values
+	return values, true
+}
+
+func decodeInts(store []byte, kind uint32, count int) ([]uint32, bool) {
+	const size = 4
+	if kind != typeInt32 || count*size > len(store) {
+		return nil, false
+	}
+	values := make([]uint32, count)
+	for i := range values {
+		values[i] = binary.BigEndian.Uint32(store[i*size:])
+	}
+	return values, true
 }
 
 // text returns the string of a tag: of a translated one, the untranslated
 // text, which comes first.
 func (h *header) text(tag uint32) string {
-	if values := h.texts(tag); len(values) > 0 {
+	if values := h.texts[tag]; len(values) > 0 {
 		return values[0]
 	}
 	return ""
 }
 
-func (h *header) ints(tag uint32) []uint32 {
-	const size = 4
-	entry := h.entries[tag]
-	end := int64(entry.offset) + int64(entry.count)*size
-	if entry.kind != typeInt32 || end > int64(len(h.store)) {
-		return nil
-	}
-	values := make([]uint32, entry.count)
-	for i := range values {
-		values[i] = binary.BigEndian.Uint32(h.store[int(entry.offset)+i*size:])
-	}
-	return values
-}
-
 func (h *header) int(tag uint32) int64 {
-	if values := h.ints(tag); len(values) > 0 {
+	if values := h.ints[tag]; len(values) > 0 {
 		return int64(values[0])
 	}
 	return 0
@@ -296,7 +324,7 @@ func (h *header) record() record {
 }
 
 func (h *header) requires() []core.Dependency {
-	names, versions, flags := h.texts(tagRequireName), h.texts(tagRequireVersion), h.ints(tagRequireFlags)
+	names, versions, flags := h.texts[tagRequireName], h.texts[tagRequireVersion], h.ints[tagRequireFlags]
 	entries := make([]core.Dependency, 0, len(names))
 	for i, name := range names {
 		dep := core.Dependency{Name: name, Scope: core.Runtime}
@@ -396,5 +424,9 @@ func readFileHeader(r io.Reader) (*header, error) {
 			return nil, err
 		}
 	}
-	return readHeader(br)
+	raw, err := readHeader(br)
+	if err != nil {
+		return nil, err
+	}
+	return raw.decode()
 }

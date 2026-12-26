@@ -282,6 +282,10 @@ func TestAptReleaseErrors(t *testing.T) {
 		"dot segments":  "BLAKE2b:\n 00 1 base/pkglist.classic/../../x.xz\n",
 		"html":          "<html><body>Welcome</body></html>\n",
 		"only a digest": "BLAKE2b:\n",
+		"BLAKE2b of the uncompressed list only": "MD5Sum:\n 00 1 base/pkglist.classic.xz\n" +
+			"BLAKE2b:\n 00 1 base/pkglist.classic\n",
+		"BLAKE2b of one component only": "MD5Sum:\n 00 1 base/pkglist.classic.xz\n 00 1 base/pkglist.debuginfo.xz\n" +
+			"BLAKE2b:\n 00 1 base/pkglist.classic.xz\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			rp, base := newAptRepo(t)
@@ -302,6 +306,8 @@ func TestAptMalformedPkglist(t *testing.T) {
 	binary.BigEndian.PutUint32(tooMany[8:], maxHeaderEntries+1)
 	outside := encodeHeader(tags{tagName: "curl", tagVersion: "1"})
 	binary.BigEndian.PutUint32(outside[headerIntroSize+8:], 1<<31)
+	manyValues := encodeHeader(tags{tagName: "curl", tagVersion: "1",
+		tagRequireName: strings.Split(strings.Repeat(",", maxHeaderValues), ",")})
 
 	for name, list := range map[string][]byte{
 		"not a header":         []byte("<html><body>Not found</body></html>"),
@@ -311,6 +317,9 @@ func TestAptMalformedPkglist(t *testing.T) {
 		"store past the end":   huge,
 		"too many entries":     tooMany,
 		"value past the store": outside,
+		"too many values":      manyValues,
+		"text as a number":     encodeHeader(tags{tagName: "curl", tagVersion: []uint32{1}}),
+		"number as text":       encodeHeader(tags{tagName: "curl", tagVersion: "1", tagEpoch: "1"}),
 		"no version":           encodeHeader(tags{tagName: "curl"}),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -332,6 +341,7 @@ func TestAptPackageFileErrors(t *testing.T) {
 		"another version": encodePackage(withTags(altCurl, tags{tagRelease: "alt5"})),
 		"not a package":   []byte(strings.Repeat("<html>", 50)),
 		"cut short":       encodePackage(altCurl)[:200],
+		"license unread":  encodePackage(withTags(altCurl, tags{tagLicense: []uint32{1}})),
 		"empty":           {},
 	} {
 		t.Run(name, func(t *testing.T) {
