@@ -357,6 +357,13 @@ func TestAptMalformedPkglist(t *testing.T) {
 	manyValues := encodeHeader(tags{tagName: "curl", tagVersion: "1",
 		tagRequireName: strings.Split(strings.Repeat(",", maxHeaderValues), ",")})
 
+	// 1000 summaries more, all of them the one string.
+	repeated := encodeHeader(tags{tagName: "curl", tagVersion: "1", tagSummary: strings.Repeat("x", 1000)})
+	entries := int(binary.BigEndian.Uint32(repeated[8:]))
+	end := headerIntroSize + entries*headerEntrySize
+	repeated = slices.Insert(repeated, end, bytes.Repeat(repeated[end-headerEntrySize:end], 1000)...)
+	binary.BigEndian.PutUint32(repeated[8:], uint32(entries+1000))
+
 	for name, list := range map[string][]byte{
 		"not a header":         []byte("<html><body>Not found</body></html>"),
 		"cut in the intro":     good[:10],
@@ -366,6 +373,7 @@ func TestAptMalformedPkglist(t *testing.T) {
 		"too many entries":     tooMany,
 		"value past the store": outside,
 		"too many values":      manyValues,
+		"one value many times": repeated,
 		"text as a number":     encodeHeader(tags{tagName: "curl", tagVersion: []uint32{1}}),
 		"number as text":       encodeHeader(tags{tagName: "curl", tagVersion: "1", tagEpoch: "1"}),
 		"no version":           encodeHeader(tags{tagName: "curl"}),

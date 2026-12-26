@@ -236,24 +236,30 @@ type header struct {
 
 // decode reads the values of the tags used here. A tag that is missing has
 // none; one whose values can't be read is an error, so it isn't taken for a
-// missing one.
+// missing one. Values don't overlap, so together they are no larger than the
+// store: many entries that point at the same bytes are refused.
 func (raw *rawHeader) decode() (*header, error) {
 	h := &header{texts: map[uint32][]string{}, ints: map[uint32][]uint32{}}
+	left := int64(len(raw.store))
 	for index := raw.index; len(index) > 0; index = index[headerEntrySize:] {
 		tag := binary.BigEndian.Uint32(index)
 		kind := binary.BigEndian.Uint32(index[4:])
 		offset := int64(binary.BigEndian.Uint32(index[8:]))
 		count := int64(binary.BigEndian.Uint32(index[12:]))
 		ok := offset <= int64(len(raw.store)) && count <= maxHeaderValues
+		var data, rest []byte
+		if ok {
+			data = raw.store[offset:min(offset+left, int64(len(raw.store)))]
+		}
 		switch tag {
 		case tagName, tagVersion, tagRelease, tagSummary, tagLicense, tagPackager, tagURL, tagArch, tagSourceRPM,
 			tagRequireName, tagRequireVersion, tagAptFileName, tagAptMD5, tagAptBLAKE2b, tagAptDirectory:
 			if ok {
-				h.texts[tag], ok = decodeTexts(raw.store[offset:], kind, int(count))
+				h.texts[tag], rest, ok = decodeTexts(data, kind, int(count))
 			}
 		case tagEpoch, tagBuildTime, tagSize, tagRequireFlags, tagAptFileSize:
 			if ok {
-				h.ints[tag], ok = decodeInts(raw.store[offset:], kind, int(count))
+				h.ints[tag], rest, ok = decodeInts(data, kind, int(count))
 			}
 		default:
 			continue
@@ -261,38 +267,39 @@ func (raw *rawHeader) decode() (*header, error) {
 		if !ok {
 			return nil, fmt.Errorf("rpm header tag %d can't be read", tag)
 		}
+		left -= int64(len(data) - len(rest))
 	}
 	return h, nil
 }
 
-// decodeTexts reads strings. Old packages have text that isn't UTF-8, whose
-// bytes are replaced.
-func decodeTexts(store []byte, kind uint32, count int) ([]string, bool) {
+// decodeTexts reads strings and returns what follows them. Old packages have
+// text that isn't UTF-8, whose bytes are replaced.
+func decodeTexts(store []byte, kind uint32, count int) (values []string, rest []byte, ok bool) {
 	if kind != typeString && kind != typeStringArray && kind != typeI18NString {
-		return nil, false
+		return nil, nil, false
 	}
-	var values []string
 	for range count {
-		value, rest, ok := bytes.Cut(store, []byte{0})
-		if !ok {
-			return nil, false
+		value, after, found := bytes.Cut(store, []byte{0})
+		if !found {
+			return nil, nil, false
 		}
 		values = append(values, strings.ToValidUTF8(string(value), "\uFFFD"))
-		store = rest
+		store = after
 	}
-	return values, true
+	return values, store, true
 }
 
-func decodeInts(store []byte, kind uint32, count int) ([]uint32, bool) {
+// decodeInts reads numbers and returns what follows them.
+func decodeInts(store []byte, kind uint32, count int) (values []uint32, rest []byte, ok bool) {
 	const size = 4
 	if kind != typeInt32 || count*size > len(store) {
-		return nil, false
+		return nil, nil, false
 	}
-	values := make([]uint32, count)
+	values = make([]uint32, count)
 	for i := range values {
 		values[i] = binary.BigEndian.Uint32(store[i*size:])
 	}
-	return values, true
+	return values, store[count*size:], true
 }
 
 // text returns the string of a tag: of a translated one, the untranslated
