@@ -229,9 +229,11 @@ Description: A system for 'declaratively' creating graphics,
 
 ## Nimble
 
-**API:** `https://nimble.directory/api/packages/{name}`
+**Metadata:** The official catalog, `https://raw.githubusercontent.com/nim-lang/packages/master/packages.json`, a JSON list of about three thousand entries. nimble.directory serves the same file at `/packages.json` but is often down, and its `/api/packages/{name}` route does not exist. A registry created with another URL reads `{url}/packages.json`. The catalog is fetched once and kept for ten minutes. Names match without case and without underscores, as Nimble does. An entry with only `name` and `alias` is a rename, and is followed to the package it names.
 
-**Git-based:** Most packages installed from Git, versions list available releases.
+**Versions:** Nimble installs from Git and finds versions from the tags of the repository, so they are read from `{url}/info/refs?service=git-upload-pack`, the ref advertisement every Git server provides. Only `refs/tags/*` is kept, without the `^{}` lines of annotated tags. A tag is a release as in `isReleaseVersionTag` in Nimble's `download.nim`: an optional prefix, then `major.minor`, or a single number only after `v` or `V`. The prefix is removed from the version, and the tag is in the version metadata. Mercurial packages (`method: hg`) are not supported.
+
+**Dependencies:** Not supported. They are the `requires` of the `.nimble` file of each version, which is a script.
 
 ## Haxelib
 

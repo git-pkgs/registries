@@ -1,0 +1,80 @@
+[
+  {
+    "name": "mummy",
+    "url": "https://github.com/guzba/mummy",
+    "method": "git",
+    "tags": [
+      "web",
+      "http",
+      "server",
+      "websockets"
+    ],
+    "description": "Multithreaded HTTP + WebSocket server",
+    "license": "MIT",
+    "web": "https://github.com/guzba/mummy"
+  },
+  {
+    "name": "jester",
+    "url": "https://github.com/dom96/jester/",
+    "method": "git",
+    "tags": [
+      "web",
+      "http",
+      "framework",
+      "dsl"
+    ],
+    "description": "A sinatra-like web framework for Nim.",
+    "license": "MIT",
+    "web": "https://github.com/dom96/jester"
+  },
+  {
+    "name": "nimantic_versioning",
+    "alias": "nimver"
+  },
+  {
+    "name": "nimver",
+    "url": "https://github.com/vinpogo/nimver",
+    "method": "git",
+    "tags": [
+      "git",
+      "semver",
+      "versioning",
+      "cli",
+      "conventional-commits",
+      "changelog"
+    ],
+    "description": "A package to manage semantic versioning from commit messages",
+    "license": "MIT",
+    "web": "https://github.com/vinpogo/nimver"
+  },
+  {
+    "name": "linagl",
+    "url": "https://bitbucket.org/BitPuffin/linagl",
+    "method": "hg",
+    "tags": [
+      "library",
+      "opengl",
+      "math",
+      "game",
+      "deleted"
+    ],
+    "description": "OpenGL math library",
+    "license": "CC0",
+    "web": "https://bitbucket.org/BitPuffin/linagl"
+  },
+  {
+    "name": "sha256_64B",
+    "url": "https://github.com/status-im/sha256_64B",
+    "method": "git",
+    "tags": [
+      "sha256_64B",
+      "sha256",
+      "batch parallel hash",
+      "assembly optimization",
+      "merkle tree"
+    ],
+    "description": "sha256 hash of batches of 64B blocks in parallel via pure asm lib hashtree",
+    "license": "MIT or Apache License 2.0",
+    "web": "https://github.com/status-im/sha256_64B"
+  }
+]
