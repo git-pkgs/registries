@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // lib.haxe.org serves its API over Haxe remoting. A call is a serialized
@@ -184,14 +185,7 @@ func (u *unserializer) value(depth int) (any, error) {
 		}
 		return u.cache[n], nil
 	case 'v':
-		// A date is written as its text. It always has 19 characters.
-		const dateLength = 19
-		if u.pos+dateLength > len(u.src) {
-			return nil, u.errorf("unexpected end in a date")
-		}
-		d := u.src[u.pos : u.pos+dateLength]
-		u.pos += dateLength
-		return d, nil
+		return u.date()
 	case 'a':
 		return u.array(depth)
 	case 'l':
@@ -206,6 +200,27 @@ func (u *unserializer) value(depth int) (any, error) {
 		return nil, &remoteException{message: fmt.Sprint(v)}
 	}
 	return nil, u.errorf("unsupported type %q", c)
+}
+
+// dateLength is the length of a date written as text, such as 2013-05-26 11:11:46.
+const dateLength = 19
+
+// date reads a date, which Haxe writes as text or, in a newer form, as
+// milliseconds since 1970. Both are returned as text in the first form.
+func (u *unserializer) date() (any, error) {
+	if u.pos+5 <= len(u.src) && u.src[u.pos+4] == '-' {
+		if u.pos+dateLength > len(u.src) {
+			return nil, u.errorf("unexpected end in a date")
+		}
+		d := u.src[u.pos : u.pos+dateLength]
+		u.pos += dateLength
+		return d, nil
+	}
+	ms, err := u.readFloat()
+	if err != nil {
+		return nil, err
+	}
+	return time.UnixMilli(int64(ms)).UTC().Format(dateLayout), nil
 }
 
 // array reads values up to the closing h. A u followed by a count stands for

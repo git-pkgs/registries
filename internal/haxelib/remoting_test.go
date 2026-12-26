@@ -36,7 +36,8 @@ func TestParseResponse(t *testing.T) {
 		"nested":                            {"hxray1:aoy1:bay1:chgh", []any{"a", map[string]any{"b": []any{"c"}}}},
 		"escaped string":                    {"hxry15:a%20b%20%22c%22", "a b \"c\""},
 		"null and zero and negative number": {"hxra" + "nzi-7h", []any{nil, 0, -7}},
-		"date":                              {"hxrv2013-05-26 11:11:46", "2013-05-26 11:11:46"},
+		"date as text":                      {"hxrv2013-05-26 11:11:46", "2013-05-26 11:11:46"},
+		"date as milliseconds":              {"hxrv1369566706000", "2013-05-26 11:11:46"},
 		"trace lines are skipped":           {"hxty3:logy3:msg\nhxri5", 5},
 	}
 	for name, tt := range tests {
@@ -65,21 +66,22 @@ func TestParseResponseException(t *testing.T) {
 func TestParseResponseRejectsBadInput(t *testing.T) {
 	deep := "hxr" + strings.Repeat("a", 100000) + strings.Repeat("h", 100000)
 	tests := map[string]string{
-		"not remoting":        "<html>Bad gateway</html>",
-		"empty":               "",
-		"nothing after hxr":   "hxr",
-		"string too long":     "hxry99:short",
-		"bad length":          "hxryx:short",
-		"missing colon":       "hxry3abc",
-		"reference too large": "hxrR5",
-		"unsupported type":    "hxrc3:Foo",
-		"unterminated array":  "hxray1:a",
-		"unterminated object": "hxroy1:ai1",
-		"object key not text": "hxroi1i2g",
-		"bad escape":          "hxry3:%zz",
-		"too many nulls":      "hxrau99999999h",
-		"deeply nested":       deep,
-		"short date":          "hxrv2013-05",
+		"not remoting":           "<html>Bad gateway</html>",
+		"empty":                  "",
+		"nothing after hxr":      "hxr",
+		"string too long":        "hxry99:short",
+		"bad length":             "hxryx:short",
+		"missing colon":          "hxry3abc",
+		"reference too large":    "hxrR5",
+		"unsupported type":       "hxrc3:Foo",
+		"unterminated array":     "hxray1:a",
+		"unterminated object":    "hxroy1:ai1",
+		"object key not text":    "hxroi1i2g",
+		"bad escape":             "hxry3:%zz",
+		"too many nulls":         "hxrau99999999h",
+		"deeply nested":          deep,
+		"short date":             "hxrv2013-05",
+		"date that is no number": "hxrvabc",
 	}
 	for name, body := range tests {
 		t.Run(name, func(t *testing.T) {
