@@ -142,6 +142,12 @@ func newRepo(t *testing.T, ext, primary string) (*repo, string) {
 	href := "repodata/" + hex.EncodeToString(sum[:]) + "-primary.xml" + ext
 	r.files[href] = data
 	r.setRepomd("sha256", hex.EncodeToString(sum[:]), href, len(data))
+	return r, r.serve(t)
+}
+
+// serve starts a server for the repository and returns its URL.
+func (r *repo) serve(t *testing.T) string {
+	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		path := strings.TrimPrefix(req.URL.Path, "/os/")
 		r.mu.Lock()
@@ -155,7 +161,7 @@ func newRepo(t *testing.T, ext, primary string) (*repo, string) {
 		_, _ = w.Write(body)
 	}))
 	t.Cleanup(srv.Close)
-	return r, srv.URL + "/os"
+	return srv.URL + "/os"
 }
 
 func (r *repo) setRepomd(sumType, sum, href string, size int) {
