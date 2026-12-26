@@ -1,5 +1,5 @@
 // Package rpm provides a registry client for RPM repositories, read from
-// their repodata.
+// their repodata or, for apt-rpm repositories, their pkglist indexes.
 package rpm
 
 import (
@@ -36,8 +36,9 @@ const (
 
 	repomdPath = "repodata/repomd.xml"
 
-	// maxPrimarySize bounds the decompressed primary metadata. Fedora 44
-	// Everything x86_64 is about 185 MB.
+	// maxPrimarySize bounds the decompressed primary metadata, or the
+	// pkglists of a repository together. Fedora 44 Everything x86_64 is
+	// about 185 MB, the four lists of ALT Sisyphus x86_64 about 235 MB.
 	maxPrimarySize = 1 << 30
 	// maxZstdWindow bounds the window a zstd frame may ask the decoder to
 	// allocate. zstd --ultra -22 uses 128 MiB.
@@ -48,10 +49,10 @@ var (
 	// ErrInvalidConfig is returned when the repository URL is missing or
 	// is not a URL.
 	ErrInvalidConfig = errors.New("invalid RPM repository configuration")
-	// ErrChecksumMismatch is returned when the primary metadata doesn't
-	// match the checksum or size repomd.xml lists.
-	ErrChecksumMismatch = errors.New("primary metadata does not match its repomd.xml checksum")
-	// ErrMalformedMetadata is returned for repodata that cannot be parsed.
+	// ErrChecksumMismatch is returned when the primary metadata or a pkglist
+	// doesn't match the checksum or size repomd.xml or base/release lists.
+	ErrChecksumMismatch = errors.New("repository metadata does not match its listed checksum")
+	// ErrMalformedMetadata is returned for metadata that cannot be parsed.
 	ErrMalformedMetadata = errors.New("malformed RPM repository metadata")
 	// ErrUnsupportedCompression is returned when the primary metadata is
 	// compressed in a format other than zstd, xz or gzip.
@@ -64,9 +65,11 @@ func init() {
 	})
 }
 
-// Registry reads the primary metadata of one repository: the directory
-// that holds repodata/, such as
-// https://dl.fedoraproject.org/pub/fedora/linux/releases/43/Everything/x86_64/os.
+// Registry reads the metadata of one repository: the directory that holds
+// repodata/, such as
+// https://dl.fedoraproject.org/pub/fedora/linux/releases/43/Everything/x86_64/os,
+// or base/ in an apt-rpm repository, such as
+// https://mirror.yandex.ru/altlinux/p10/branch/x86_64.
 // The release, variant and architecture are never inferred from a mirror
 // root, and mirror lists and metalinks are not followed.
 //
@@ -85,8 +88,9 @@ type Registry struct {
 
 	maxPrimarySize int64
 
-	mu       sync.Mutex
-	packages map[string][]record
+	mu         sync.Mutex
+	packages   map[string][]record
+	fileFields map[string]fileFields // by location, see complete
 }
 
 func New(baseURL string, client *core.Client) *Registry {
@@ -119,7 +123,7 @@ func (r *Registry) URLs() core.URLBuilder { //nolint:ireturn
 	return r.urls
 }
 
-// record is one package of the primary metadata.
+// record is one package of the primary metadata or a pkglist.
 type record struct {
 	name          string
 	arch          string
@@ -136,6 +140,7 @@ type record struct {
 	size          int64
 	installedSize int64
 	href          string // "" when the file is not under the repository
+	partial       bool   // the license and URL are only in the package file
 	requires      []core.Dependency
 }
 
@@ -156,35 +161,29 @@ func (r *Registry) index(ctx context.Context) (map[string][]record, error) {
 		return r.packages, nil
 	}
 
-	body, err := r.client.GetBody(ctx, r.repoURL+"/"+repomdPath)
+	files, err := r.indexFiles(ctx)
 	if err != nil {
 		return nil, err
 	}
-	primary, err := parseRepomd(body)
-	if err != nil {
-		return nil, err
-	}
-
-	// Decided before the download, so an unsupported format costs none.
-	if !supportedPrimary(primary.href) {
-		return nil, fmt.Errorf("%w: %s", ErrUnsupportedCompression, primary.href)
-	}
-
 	packages := map[string][]record{}
 	seen := map[string]bool{}
-	primaryURL := r.repoURL + "/" + primary.href
-	err = r.client.Stream(ctx, primaryURL, func(body io.Reader) error {
-		return r.readPrimary(body, primary, primaryURL, func(rec record) {
-			key := rec.name + "\x00" + rec.evr() + "\x00" + rec.arch
-			if seen[key] {
-				return
-			}
-			seen[key] = true
-			packages[rec.name] = append(packages[rec.name], rec)
+	// One limit for all the files, however many are listed.
+	limited := &io.LimitedReader{N: r.maxPrimarySize + 1}
+	for _, file := range files {
+		fileURL := r.repoURL + "/" + file.href
+		err = r.client.Stream(ctx, fileURL, func(body io.Reader) error {
+			return r.readIndex(body, file, fileURL, limited, func(rec record) {
+				key := rec.name + "\x00" + rec.evr() + "\x00" + rec.arch
+				if seen[key] {
+					return
+				}
+				seen[key] = true
+				packages[rec.name] = append(packages[rec.name], rec)
+			})
 		})
-	})
-	if err != nil {
-		return nil, err
+		if err != nil {
+			return nil, err
+		}
 	}
 	for _, recs := range packages {
 		sort.SliceStable(recs, func(i, j int) bool {
@@ -195,15 +194,53 @@ func (r *Registry) index(ctx context.Context) (map[string][]record, error) {
 	return packages, nil
 }
 
-// primaryData is repomd.xml's entry for the primary metadata.
-type primaryData struct {
-	href         string
-	checksumType string // "" when repomd.xml lists no checksum
-	checksum     string
-	size         int64
+// indexFiles finds the files that list the repository's packages: the
+// primary metadata or, without a repomd.xml, the pkglists of an apt-rpm
+// repository.
+func (r *Registry) indexFiles(ctx context.Context) ([]*indexFile, error) {
+	body, err := r.client.GetBody(ctx, r.repoURL+"/"+repomdPath)
+	if isNotFound(err) {
+		release, releaseErr := r.client.GetBody(ctx, r.repoURL+"/"+aptReleasePath)
+		if isNotFound(releaseErr) {
+			return nil, err
+		}
+		if releaseErr != nil {
+			return nil, releaseErr
+		}
+		return parseAptRelease(release)
+	}
+	if err != nil {
+		return nil, err
+	}
+	primary, err := parseRepomd(body)
+	if err != nil {
+		return nil, err
+	}
+	// Decided before the download, so an unsupported format costs none.
+	if !supportedPrimary(primary.href) {
+		return nil, fmt.Errorf("%w: %s", ErrUnsupportedCompression, primary.href)
+	}
+	return []*indexFile{primary}, nil
 }
 
-func parseRepomd(data []byte) (*primaryData, error) {
+func isNotFound(err error) bool {
+	var httpErr *core.HTTPError
+	return errors.As(err, &httpErr) && httpErr.IsNotFound()
+}
+
+// indexFile is a file that lists packages, as repomd.xml or base/release
+// describes it.
+type indexFile struct {
+	href         string
+	listedIn     string
+	checksumType string // "" when no checksum is listed
+	checksum     string
+	hash         hash.Hash // of checksumType, nil when no checksum is listed
+	size         int64
+	parse        func(io.Reader, func(record)) error
+}
+
+func parseRepomd(data []byte) (*indexFile, error) {
 	repomd, err := repoindex.ParseRepomd(data)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrMalformedMetadata, err)
@@ -215,12 +252,21 @@ func parseRepomd(data []byte) (*primaryData, error) {
 	if !safeHref(d.Href) {
 		return nil, fmt.Errorf("%w: repomd.xml: primary location %q", ErrMalformedMetadata, d.Href)
 	}
-	return &primaryData{
+	file := &indexFile{
 		href:         d.Href,
+		listedIn:     "repomd.xml",
 		checksumType: d.ChecksumType,
 		checksum:     d.Checksum,
 		size:         d.Size,
-	}, nil
+		parse:        parsePrimary,
+	}
+	if file.checksumType != "" {
+		file.hash, ok = newHash(file.checksumType)
+		if !ok {
+			return nil, fmt.Errorf("%w: repomd.xml: checksum type %q", ErrMalformedMetadata, file.checksumType)
+		}
+	}
+	return file, nil
 }
 
 func newHash(checksumType string) (hash.Hash, bool) {
@@ -239,44 +285,39 @@ func newHash(checksumType string) (hash.Hash, bool) {
 	return nil, false
 }
 
-// readPrimary decompresses and parses the primary metadata, checking the
-// compressed bytes against the checksum and size repomd.xml lists.
-func (r *Registry) readPrimary(body io.Reader, primary *primaryData, primaryURL string, fn func(record)) error {
-	var hasher hash.Hash
+// readIndex decompresses and parses an index file, checking the compressed
+// bytes against the listed checksum and size. The decompressed bytes count
+// towards limited.
+func (r *Registry) readIndex(body io.Reader, file *indexFile, fileURL string, limited *io.LimitedReader, fn func(record)) error {
 	counted := &countingReader{r: body}
-	if primary.checksumType != "" {
-		h, ok := newHash(primary.checksumType)
-		if !ok {
-			return fmt.Errorf("%w: repomd.xml: checksum type %q", ErrMalformedMetadata, primary.checksumType)
-		}
-		hasher = h
-		counted.r = io.TeeReader(body, hasher)
+	if file.hash != nil {
+		counted.r = io.TeeReader(body, file.hash)
 	}
 	check := func() error {
-		if hasher == nil {
+		if file.hash == nil {
 			return nil
 		}
-		got := hex.EncodeToString(hasher.Sum(nil))
-		if got != primary.checksum || (primary.size > 0 && counted.n != primary.size) {
-			return fmt.Errorf("%w: %s is %d bytes with %s %s, repomd.xml lists %d bytes with %s",
-				ErrChecksumMismatch, primaryURL, counted.n, primary.checksumType, got, primary.size, primary.checksum)
+		got := hex.EncodeToString(file.hash.Sum(nil))
+		if got != file.checksum || (file.size > 0 && counted.n != file.size) {
+			return fmt.Errorf("%w: %s is %d bytes with %s %s, %s lists %d bytes with %s",
+				ErrChecksumMismatch, fileURL, counted.n, file.checksumType, got, file.listedIn, file.size, file.checksum)
 		}
 		return nil
 	}
 
 	var decoded io.Reader
 	switch {
-	case strings.HasSuffix(primary.href, ".zst"):
+	case strings.HasSuffix(file.href, ".zst"):
 		zr, err := zstd.NewReader(counted, zstd.WithDecoderMaxWindow(maxZstdWindow), zstd.WithDecoderConcurrency(1))
 		if err != nil {
 			return fmt.Errorf("%w: %w", ErrMalformedMetadata, err)
 		}
 		defer zr.Close()
 		decoded = zr
-	case strings.HasSuffix(primary.href, ".xz"):
+	case strings.HasSuffix(file.href, ".xz"):
 		// Bounded as it decodes: a block asking for more is an error.
 		decoded = xzlimit.NewReader(counted, xzlimit.MaxDict)
-	case strings.HasSuffix(primary.href, ".gz"):
+	case strings.HasSuffix(file.href, ".gz"):
 		gz, err := gzip.NewReader(counted)
 		if err != nil {
 			return fmt.Errorf("%w: %w", ErrMalformedMetadata, err)
@@ -287,15 +328,13 @@ func (r *Registry) readPrimary(body io.Reader, primary *primaryData, primaryURL 
 		decoded = counted
 	}
 
-	limited := &io.LimitedReader{R: decoded, N: r.maxPrimarySize + 1}
-	if err := parsePrimary(limited, fn); err != nil {
-		if limited.N == 0 {
-			return fmt.Errorf("%w: %s decompresses to more than %d bytes", ErrMalformedMetadata, primaryURL, r.maxPrimarySize)
-		}
-		return err
-	}
+	limited.R = decoded
+	err := file.parse(limited, fn)
 	if limited.N == 0 {
-		return fmt.Errorf("%w: %s decompresses to more than %d bytes", ErrMalformedMetadata, primaryURL, r.maxPrimarySize)
+		return fmt.Errorf("%w: metadata decompresses to more than %d bytes, reading %s", ErrMalformedMetadata, r.maxPrimarySize, fileURL)
+	}
+	if err != nil {
+		return err
 	}
 	return check()
 }
@@ -433,29 +472,36 @@ func (pkg *xmlPackage) record() record {
 	if pkg.Location.Base == "" && safeHref(pkg.Location.Href) {
 		rec.href = pkg.Location.Href
 	}
-	// Every constraint on a package holds, so each is kept; only an identical
-	// requirement is listed once.
-	seen := map[core.Dependency]bool{}
+	entries := make([]core.Dependency, 0, len(pkg.Format.Requires))
 	for _, req := range pkg.Format.Requires {
-		// File paths, sonames and capabilities such as rpmlib(...) name no
-		// package. A virtual capability such as webserver reads like a
-		// package name and is listed as one.
-		if req.Name == "" || strings.HasPrefix(req.Name, "/") || strings.Contains(req.Name, "(") ||
-			sonamePattern.MatchString(req.Name) {
-			continue
-		}
-		dep := core.Dependency{
+		entries = append(entries, core.Dependency{
 			Name:         req.Name,
 			Requirements: requirement(req.Flags, req.Epoch, req.Ver, req.Rel),
 			Scope:        core.Runtime,
-		}
-		if seen[dep] {
+		})
+	}
+	rec.requires = packageRequirements(entries)
+	return rec
+}
+
+// packageRequirements returns the requirements that name packages. Every
+// constraint on a package holds, so each is kept; only an identical
+// requirement is listed once.
+func packageRequirements(entries []core.Dependency) []core.Dependency {
+	var requires []core.Dependency
+	seen := map[core.Dependency]bool{}
+	for _, dep := range entries {
+		// File paths, sonames and capabilities such as rpmlib(...) name no
+		// package. A virtual capability such as webserver reads like a
+		// package name and is listed as one.
+		if dep.Name == "" || strings.HasPrefix(dep.Name, "/") || strings.Contains(dep.Name, "(") ||
+			sonamePattern.MatchString(dep.Name) || seen[dep] {
 			continue
 		}
 		seen[dep] = true
-		rec.requires = append(rec.requires, dep)
+		requires = append(requires, dep)
 	}
-	return rec
+	return requires
 }
 
 // sonamePattern matches a soname written without its symbol version or
@@ -526,7 +572,10 @@ func (r *Registry) FetchPackage(ctx context.Context, name string) (*core.Package
 		return nil, err
 	}
 	namespace, _ := splitName(name)
-	latest := recs[0]
+	latest, err := r.complete(ctx, recs[0])
+	if err != nil {
+		return nil, err
+	}
 	return &core.Package{
 		Name:          latest.name,
 		Description:   latest.summary,
@@ -554,6 +603,9 @@ func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Versi
 	for _, rec := range recs {
 		if len(versions) == 0 || last != rec.evr() {
 			last = rec.evr()
+			if rec, err = r.complete(ctx, rec); err != nil {
+				return nil, err
+			}
 			versions = append(versions, core.Version{
 				Number:      rec.version,
 				PublishedAt: rec.buildTime,
