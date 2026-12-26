@@ -2,204 +2,220 @@ package cocoapods
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/git-pkgs/registries/internal/core"
 )
 
-func TestFetchPackage(t *testing.T) {
+// newFixtureServer stands in for trunk.cocoapods.org. The files in testdata
+// were recorded from it and from the CocoaPods/Specs repository: the response
+// for the pod Alamofire (with the versions cut down to four) and the podspecs
+// of Alamofire 5.12.2 and AlamofireImage 4.4.0. Like Trunk, the server answers
+// a request for a podspec with a redirect to the file, and Alamofire 5.12.2 is
+// the latest version although "5.9.1" is the last in the sorted list.
+func newFixtureServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	files := map[string]string{
+		"/api/v1/pods/Alamofire":                                  "Alamofire.pod.json",
+		"/Specs/Alamofire/5.12.2/Alamofire.podspec.json":          "Alamofire-5.12.2.podspec.json",
+		"/Specs/AlamofireImage/4.4.0/AlamofireImage.podspec.json": "AlamofireImage-4.4.0.podspec.json",
+	}
+	redirects := map[string]string{
+		"/api/v1/pods/Alamofire/specs/latest":     "/Specs/Alamofire/5.12.2/Alamofire.podspec.json",
+		"/api/v1/pods/Alamofire/specs/5.12.2":     "/Specs/Alamofire/5.12.2/Alamofire.podspec.json",
+		"/api/v1/pods/AlamofireImage/specs/4.4.0": "/Specs/AlamofireImage/4.4.0/AlamofireImage.podspec.json",
+	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/v1/pods/Alamofire" {
-			t.Errorf("unexpected path: %s", r.URL.Path)
-			w.WriteHeader(404)
+		if target, ok := redirects[r.URL.Path]; ok {
+			http.Redirect(w, r, target, http.StatusSeeOther)
 			return
 		}
-
-		resp := podResponse{
-			Name: "Alamofire",
-			Versions: []versionInfo{
-				{
-					Name:      "5.8.0",
-					CreatedAt: time.Date(2023, 10, 1, 0, 0, 0, 0, time.UTC),
-					Spec: podSpec{
-						Name:     "Alamofire",
-						Version:  "5.8.0",
-						Summary:  "Elegant HTTP Networking in Swift",
-						Homepage: "https://github.com/Alamofire/Alamofire",
-						License:  "MIT",
-						Source:   map[string]interface{}{"git": "https://github.com/Alamofire/Alamofire.git"},
-					},
-				},
-			},
+		file, ok := files[r.URL.Path]
+		if !ok {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":"Not found"}`))
+			return
 		}
-
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(resp)
+		data, err := os.ReadFile(filepath.Join("testdata", file))
+		if err != nil {
+			t.Error(err)
+		}
+		_, _ = w.Write(data)
 	}))
-	defer server.Close()
+	t.Cleanup(server.Close)
+	return server
+}
 
-	reg := New(server.URL, core.DefaultClient())
+func TestFetchPackage(t *testing.T) {
+	reg := New(newFixtureServer(t).URL, core.DefaultClient())
+
 	pkg, err := reg.FetchPackage(context.Background(), "Alamofire")
 	if err != nil {
 		t.Fatalf("FetchPackage failed: %v", err)
 	}
-
-	if pkg.Name != "Alamofire" {
-		t.Errorf("expected name 'Alamofire', got %q", pkg.Name)
+	// The metadata is in the podspec. The list of versions of the pod has none.
+	if pkg.Name != "Alamofire" || pkg.Description != "Elegant HTTP Networking in Swift" {
+		t.Errorf("FetchPackage = %+v", pkg)
 	}
-	if pkg.Description != "Elegant HTTP Networking in Swift" {
-		t.Errorf("unexpected description: %q", pkg.Description)
-	}
-	if pkg.Repository != "https://github.com/Alamofire/Alamofire" {
-		t.Errorf("unexpected repository: %q", pkg.Repository)
+	if pkg.Homepage != "https://github.com/Alamofire/Alamofire" || pkg.Repository != "https://github.com/Alamofire/Alamofire" {
+		t.Errorf("Homepage = %q, Repository = %q", pkg.Homepage, pkg.Repository)
 	}
 	if pkg.Licenses != "MIT" {
-		t.Errorf("unexpected licenses: %q", pkg.Licenses)
+		t.Errorf("Licenses = %q", pkg.Licenses)
+	}
+	if pkg.LatestVersion != "5.12.2" {
+		t.Errorf("LatestVersion = %q, want 5.12.2 and not the last of the sorted list", pkg.LatestVersion)
 	}
 }
 
-func TestFetchPackageWithMapLicense(t *testing.T) {
+func TestFetchPackageUsesDescriptionWithoutSummary(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		resp := podResponse{
-			Name: "TestPod",
-			Versions: []versionInfo{
-				{
-					Name: "1.0.0",
-					Spec: podSpec{
-						Name:    "TestPod",
-						Summary: "A test pod",
-						License: map[string]interface{}{
-							"type": "Apache-2.0",
-							"file": "LICENSE",
-						},
-					},
-				},
-			},
-		}
-		_ = json.NewEncoder(w).Encode(resp)
+		_, _ = w.Write([]byte(`{"name":"P","version":"1.0","description":"Long text","license":{"type":"MIT"}}`))
 	}))
 	defer server.Close()
 
-	reg := New(server.URL, core.DefaultClient())
-	pkg, err := reg.FetchPackage(context.Background(), "TestPod")
-	if err != nil {
-		t.Fatalf("FetchPackage failed: %v", err)
-	}
-
-	if pkg.Licenses != "Apache-2.0" {
-		t.Errorf("expected license 'Apache-2.0', got %q", pkg.Licenses)
+	pkg, err := New(server.URL, core.DefaultClient()).FetchPackage(context.Background(), "P")
+	if err != nil || pkg.Description != "Long text" || pkg.Licenses != "MIT" {
+		t.Errorf("FetchPackage = %+v, %v", pkg, err)
 	}
 }
 
 func TestFetchVersions(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		resp := podResponse{
-			Name: "SDWebImage",
-			Versions: []versionInfo{
-				{Name: "5.18.0", CreatedAt: time.Date(2023, 11, 1, 0, 0, 0, 0, time.UTC)},
-				{Name: "5.17.0", CreatedAt: time.Date(2023, 9, 1, 0, 0, 0, 0, time.UTC)},
-				{Name: "5.16.0", CreatedAt: time.Date(2023, 7, 1, 0, 0, 0, 0, time.UTC)},
-			},
-		}
-		_ = json.NewEncoder(w).Encode(resp)
-	}))
-	defer server.Close()
+	reg := New(newFixtureServer(t).URL, core.DefaultClient())
 
-	reg := New(server.URL, core.DefaultClient())
-	versions, err := reg.FetchVersions(context.Background(), "SDWebImage")
+	versions, err := reg.FetchVersions(context.Background(), "Alamofire")
 	if err != nil {
 		t.Fatalf("FetchVersions failed: %v", err)
 	}
-
-	if len(versions) != 3 {
-		t.Fatalf("expected 3 versions, got %d", len(versions))
+	var numbers []string
+	for _, v := range versions {
+		numbers = append(numbers, v.Number)
 	}
-
-	if versions[0].Number != "5.18.0" {
-		t.Errorf("expected version '5.18.0', got %q", versions[0].Number)
+	if want := []string{"1.1.3", "1.1.4", "5.9.0", "5.9.1"}; !slices.Equal(numbers, want) {
+		t.Errorf("versions = %v, want %v", numbers, want)
 	}
-	if versions[0].PublishedAt.IsZero() {
-		t.Error("expected non-zero published time")
+	// Trunk writes dates as "2015-01-09 22:10:57 UTC"
+	if want := time.Date(2015, 1, 9, 22, 10, 57, 0, time.UTC); !versions[0].PublishedAt.Equal(want) {
+		t.Errorf("PublishedAt = %v, want %v", versions[0].PublishedAt, want)
+	}
+	if want := time.Date(2024, 3, 31, 1, 24, 57, 0, time.UTC); !versions[3].PublishedAt.Equal(want) {
+		t.Errorf("PublishedAt = %v, want %v", versions[3].PublishedAt, want)
+	}
+}
+
+func TestTrunkTime(t *testing.T) {
+	tests := []struct {
+		name string
+		json string
+		want time.Time
+	}{
+		{"trunk", `"2015-01-09 22:10:57 UTC"`, time.Date(2015, 1, 9, 22, 10, 57, 0, time.UTC)},
+		{"rfc3339", `"2021-03-04T05:06:07Z"`, time.Date(2021, 3, 4, 5, 6, 7, 0, time.UTC)},
+		{"unknown form", `"last Tuesday"`, time.Time{}},
+		{"null", `null`, time.Time{}},
+		{"number", `12`, time.Time{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got trunkTime
+			if err := got.UnmarshalJSON([]byte(tt.json)); err != nil {
+				t.Fatalf("UnmarshalJSON(%s) failed: %v", tt.json, err)
+			}
+			if !time.Time(got).Equal(tt.want) {
+				t.Errorf("UnmarshalJSON(%s) = %v, want %v", tt.json, time.Time(got), tt.want)
+			}
+		})
+	}
+}
+
+func TestFetchVersionsWithAnUnreadableDate(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"versions":[{"name":"1.0","created_at":"soon"},{"name":"2.0","created_at":"2015-01-09 22:10:57 UTC"}]}`))
+	}))
+	defer server.Close()
+
+	versions, err := New(server.URL, core.DefaultClient()).FetchVersions(context.Background(), "P")
+	if err != nil || len(versions) != 2 {
+		t.Fatalf("FetchVersions = %+v, %v", versions, err)
+	}
+	if !versions[0].PublishedAt.IsZero() || versions[1].PublishedAt.IsZero() {
+		t.Errorf("PublishedAt = %v, %v", versions[0].PublishedAt, versions[1].PublishedAt)
 	}
 }
 
 func TestFetchDependencies(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		resp := podResponse{
-			Name: "Moya",
-			Versions: []versionInfo{
-				{
-					Name: "15.0.0",
-					Spec: podSpec{
-						Name:    "Moya",
-						Version: "15.0.0",
-						Dependencies: map[string]interface{}{
-							"Alamofire": "~> 5.0",
-							"RxSwift":   []interface{}{"~> 6.0", ">= 6.0.0"},
-						},
-					},
-				},
-			},
-		}
-		_ = json.NewEncoder(w).Encode(resp)
-	}))
-	defer server.Close()
+	reg := New(newFixtureServer(t).URL, core.DefaultClient())
 
-	reg := New(server.URL, core.DefaultClient())
-	deps, err := reg.FetchDependencies(context.Background(), "Moya", "15.0.0")
+	deps, err := reg.FetchDependencies(context.Background(), "AlamofireImage", "4.4.0")
 	if err != nil {
 		t.Fatalf("FetchDependencies failed: %v", err)
 	}
-
-	if len(deps) != 2 {
-		t.Fatalf("expected 2 dependencies, got %d", len(deps))
+	if len(deps) != 1 || deps[0].Name != "Alamofire" || deps[0].Requirements != "~> 5.11" || deps[0].Scope != core.Runtime {
+		t.Errorf("deps = %+v", deps)
 	}
 
-	reqMap := make(map[string]string)
+	deps, err = reg.FetchDependencies(context.Background(), "Alamofire", "5.12.2")
+	if err != nil || len(deps) != 0 {
+		t.Errorf("Alamofire deps = %+v, %v, want none", deps, err)
+	}
+}
+
+func TestFetchDependenciesSortedAndFormatted(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"name":"P","version":"1.0","dependencies":{"Zed":[],"Beta":["~> 1.0",">= 1.2"],"Alpha":"2.0"}}`))
+	}))
+	defer server.Close()
+
+	deps, err := New(server.URL, core.DefaultClient()).FetchDependencies(context.Background(), "P", "1.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
 	for _, d := range deps {
-		reqMap[d.Name] = d.Requirements
+		got = append(got, d.Name+"="+d.Requirements)
 	}
+	if want := "Alpha=2.0|Beta=~> 1.0, >= 1.2|Zed="; strings.Join(got, "|") != want {
+		t.Errorf("deps = %q, want %q", strings.Join(got, "|"), want)
+	}
+}
 
-	if reqMap["Alamofire"] != "~> 5.0" {
-		t.Errorf("unexpected Alamofire requirement: %q", reqMap["Alamofire"])
+func TestNotFound(t *testing.T) {
+	reg := New(newFixtureServer(t).URL, core.DefaultClient())
+
+	var notFound *core.NotFoundError
+	if _, err := reg.FetchPackage(context.Background(), "nonexistent"); !errors.As(err, &notFound) || notFound.Version != "" {
+		t.Errorf("FetchPackage err = %v, want NotFoundError for the package, not for a version", err)
 	}
-	if reqMap["RxSwift"] != "~> 6.0, >= 6.0.0" {
-		t.Errorf("unexpected RxSwift requirement: %q", reqMap["RxSwift"])
+	if _, err := reg.FetchVersions(context.Background(), "nonexistent"); !errors.As(err, &notFound) {
+		t.Errorf("FetchVersions err = %v, want NotFoundError", err)
+	}
+	if _, err := reg.FetchMaintainers(context.Background(), "nonexistent"); !errors.As(err, &notFound) {
+		t.Errorf("FetchMaintainers err = %v, want NotFoundError", err)
+	}
+	_, err := reg.FetchDependencies(context.Background(), "Alamofire", "9.9.9")
+	if !errors.As(err, &notFound) || notFound.Version != "9.9.9" {
+		t.Errorf("FetchDependencies err = %v, want NotFoundError for the version", err)
 	}
 }
 
 func TestFetchMaintainers(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		resp := podResponse{
-			Name: "SnapKit",
-			Owners: []ownerInfo{
-				{Name: "Robert Payne", Email: "robertpayne@me.com"},
-				{Name: "SnapKit", Email: "info@snapkit.io"},
-			},
-		}
-		_ = json.NewEncoder(w).Encode(resp)
-	}))
-	defer server.Close()
+	reg := New(newFixtureServer(t).URL, core.DefaultClient())
 
-	reg := New(server.URL, core.DefaultClient())
-	maintainers, err := reg.FetchMaintainers(context.Background(), "SnapKit")
+	maintainers, err := reg.FetchMaintainers(context.Background(), "Alamofire")
 	if err != nil {
 		t.Fatalf("FetchMaintainers failed: %v", err)
 	}
-
-	if len(maintainers) != 2 {
-		t.Fatalf("expected 2 maintainers, got %d", len(maintainers))
-	}
-
-	if maintainers[0].Name != "Robert Payne" {
-		t.Errorf("expected name 'Robert Payne', got %q", maintainers[0].Name)
-	}
-	if maintainers[0].Email != "robertpayne@me.com" {
-		t.Errorf("unexpected email: %q", maintainers[0].Email)
+	if len(maintainers) != 3 || maintainers[0].Name != "Christian Noon" || maintainers[0].Email == "" {
+		t.Errorf("maintainers = %+v", maintainers)
 	}
 }
 
