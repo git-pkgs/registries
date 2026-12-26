@@ -209,9 +209,9 @@ Description: A system for 'declaratively' creating graphics,
 
 ## Hackage
 
-**API:** No REST API. Fetch Cabal files.
+**API:** Versions come from `https://hackage.haskell.org/package/{name}/preferred.json`, which has `normal-version` and `deprecated-version` lists. Without the `.json` the same path answers with an HTML page. Upload times are at `/package/{name}-{version}/upload-time`.
 
-**URL:** `https://hackage.haskell.org/package/{name}/{name}.cabal`
+**Cabal file:** `https://hackage.haskell.org/package/{name}/{name}.cabal` for the metadata and dependencies.
 
 **Cabal Format:** Custom format with `build-depends` for dependencies.
 

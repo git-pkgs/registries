@@ -1,0 +1,41 @@
+cabal-version:      2.2
+name:               aeson
+version:            2.3.3.0
+license:            BSD-3-Clause
+license-file:       LICENSE
+category:           Text, Web, JSON
+copyright:
+  2014-2026 Aeson project contributors,
+  2011-2016 Bryan O'Sullivan,
+  2011 MailRank, Inc.
+author:             Bryan O'Sullivan <bos@serpentine.com>
+maintainer:
+  Li-yao Xia <lysxia@gmail.com>,
+  Core Libraries Committee
+stability:          stable
+tested-with:
+  GHC ==8.6.5
+   || ==8.8.4
+   || ==8.10.7
+   || ==9.0.2
+   || ==9.2.8
+   || ==9.4.8
+   || ==9.6.6
+   || ==9.8.4
+   || ==9.10.3
+   || ==9.12.4
+   || ==9.14.1
+
+synopsis:           Fast JSON parsing and encoding
+homepage:           https://github.com/haskell/aeson
+bug-reports:        https://github.com/haskell/aeson/issues
+build-type:         Simple
+description:
+  A JSON parsing and encoding library optimized for ease of use
+  and high performance.
+  .
+
+source-repository head
+  type:     git
+  location: https://github.com/haskell/aeson.git
+
