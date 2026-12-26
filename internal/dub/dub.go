@@ -211,6 +211,7 @@ func (r *Registry) FetchDependencies(ctx context.Context, name, version string) 
 	var deps []core.Dependency
 	for depName, constraint := range targetVersion.Dependencies {
 		var requirements string
+		var optional bool
 		switch c := constraint.(type) {
 		case string:
 			requirements = c
@@ -219,12 +220,14 @@ func (r *Registry) FetchDependencies(ctx context.Context, name, version string) 
 			if v, ok := c["version"].(string); ok {
 				requirements = v
 			}
+			optional, _ = c["optional"].(bool)
 		}
 
 		deps = append(deps, core.Dependency{
 			Name:         depName,
 			Requirements: requirements,
 			Scope:        core.Runtime,
+			Optional:     optional,
 		})
 	}
 

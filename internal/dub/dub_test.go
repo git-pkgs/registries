@@ -155,6 +155,10 @@ func TestFetchDependencies(t *testing.T) {
 		for _, d := range deps {
 			got[d.Name] = d.Requirements
 			names = append(names, d.Name)
+			// Only botan is declared optional, in the second version.
+			if wantOptional := tt.version == "0.7.26-alpha.1" && d.Name == "botan"; d.Optional != wantOptional {
+				t.Errorf("%s of %s: Optional = %v, want %v", d.Name, tt.version, d.Optional, wantOptional)
+			}
 			if d.Scope != core.Runtime {
 				t.Errorf("%s has scope %q", d.Name, d.Scope)
 			}
@@ -276,5 +280,30 @@ func TestLatestFallsBackToABranch(t *testing.T) {
 	pkg, err = reg.FetchPackage(context.Background(), "p")
 	if err != nil || pkg.LatestVersion != "" || pkg.Name != "p" {
 		t.Errorf("FetchPackage with no versions = %+v, %v", pkg, err)
+	}
+}
+
+func TestOptionalDependencies(t *testing.T) {
+	reg := serveInfo(t, `{"name":"p","versions":[{"version":"1.0.0","dependencies":{
+		"plain":"~>1.0",
+		"required":{"version":"~>2.0"},
+		"explicit":{"version":"~>3.0","optional":false},
+		"optional":{"version":"~>4.0","optional":true}}}]}`)
+	deps, err := reg.FetchDependencies(context.Background(), "p", "1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, d := range deps {
+		got[d.Name] = d.Optional
+	}
+	want := map[string]bool{"plain": false, "required": false, "explicit": false, "optional": true}
+	for name, optional := range want {
+		if got[name] != optional {
+			t.Errorf("%s: Optional = %v, want %v", name, got[name], optional)
+		}
+	}
+	if len(got) != len(want) {
+		t.Errorf("deps = %v", got)
 	}
 }
