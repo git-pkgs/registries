@@ -127,8 +127,11 @@ func (r *Registry) fetchRockspec(ctx context.Context, key, version string) (*roc
 // known forge is read, and the homepage is tried when the source is neither.
 func repositoryOf(spec *rockspec) string {
 	for _, candidate := range []string{spec.Source.URL, spec.Description.Homepage} {
-		if isRepositoryURL(candidate) {
-			return urlparser.Parse(candidate)
+		if !isRepositoryURL(candidate) {
+			continue
+		}
+		if repository := urlparser.Parse(candidate); repository != "" {
+			return repository
 		}
 	}
 	return ""

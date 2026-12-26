@@ -61,6 +61,7 @@ func parseRockspec(src string) *rockspec {
 				fields[name] = value
 				continue
 			}
+			delete(fields, name) // a later assignment that is computed replaces it
 			l.pos = valueStart
 		}
 	}
@@ -404,6 +405,9 @@ func (l *luaScanner) parseTable() (*luaTable, bool) {
 			}
 			continue
 		}
+		if key != "" {
+			delete(t.fields, key)
+		}
 		l.pos = entryStart
 		if !l.skipEntry() {
 			return nil, false
@@ -424,12 +428,18 @@ func (l *luaScanner) skipEntry() bool {
 			return false
 		case tok.kind == tokSymbol && (tok.text == "{" || tok.text == "(" || tok.text == "["):
 			depth++
-		case tok.kind == tokSymbol && (tok.text == "}" || tok.text == ")" || tok.text == "]"):
+		case tok.kind == tokSymbol && tok.text == "}":
 			if depth == 0 {
 				l.pos = before
 				return true
 			}
 			depth--
+		case tok.kind == tokSymbol && (tok.text == ")" || tok.text == "]"):
+			// A closer with nothing open is read and dropped, so that the
+			// scan always moves forward.
+			if depth > 0 {
+				depth--
+			}
 		case tok.kind == tokSymbol && (tok.text == "," || tok.text == ";") && depth == 0:
 			l.pos = before
 			return true

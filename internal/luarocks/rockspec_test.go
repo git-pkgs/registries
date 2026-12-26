@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 )
 
 func TestParseRockspec(t *testing.T) {
@@ -65,6 +66,19 @@ version = "1.0-1"`,
 dependencies = { "b", name_of("x"), "c", function() return 1 end, "d" }`,
 			rockspec{Description: rockspecDescription{Summary: "A", License: "MIT"}, Dependencies: []string{"b", "c", "d"}},
 		},
+		"a later computed assignment replaces an earlier literal": {
+			`dependencies = { "a" }
+dependencies = make_dependencies()
+license = "MIT"
+license = pick()
+description = { summary = "A", summary = f() }`,
+			rockspec{},
+		},
+		"a later literal assignment replaces an earlier one": {
+			`version = "1.0-1"
+version = "2.0-1"`,
+			rockspec{Version: "2.0-1"},
+		},
 		"a call is not a string": {
 			`package = f "a"
 version = "1.0-1"`,
@@ -104,6 +118,26 @@ func TestParseRecordedRockspecs(t *testing.T) {
 			got.Description.Detailed = "" // long and not under test
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("parseRockspec = %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
+func TestParseRockspecTerminatesOnStrayClosers(t *testing.T) {
+	for name, src := range map[string]string{
+		"paren in a table":   `dependencies = { ) }`,
+		"bracket in a table": `dependencies = { ] , "b" }`,
+		"closers at the end": `package = "a"
+description = { summary = "A", ) ) ] }`,
+		"nested": `dependencies = { { ) }, "c" }`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			done := make(chan *rockspec, 1)
+			go func() { done <- parseRockspec(src) }()
+			select {
+			case <-done:
+			case <-time.After(2 * time.Second):
+				t.Fatal("parseRockspec did not return")
 			}
 		})
 	}

@@ -222,3 +222,17 @@ func TestEcosystem(t *testing.T) {
 		t.Errorf("expected ecosystem 'luarocks', got %q", reg.Ecosystem())
 	}
 }
+
+func TestRepositoryFallsBackToHomepage(t *testing.T) {
+	// A git url that names no owner and repository gives nothing, so the homepage is used.
+	spec := &rockspec{
+		Source:      rockspecSource{URL: "git+https://example.com"},
+		Description: rockspecDescription{Homepage: "https://github.com/o/r"},
+	}
+	if got := repositoryOf(spec); got != "https://github.com/o/r" {
+		t.Errorf("repositoryOf = %q, want the homepage", got)
+	}
+	if got := repositoryOf(&rockspec{Source: rockspecSource{URL: "https://example.org/pkg-1.0.tar.gz"}}); got != "" {
+		t.Errorf("repositoryOf(tarball) = %q, want none", got)
+	}
+}
