@@ -276,12 +276,14 @@ func TestAptChecksums(t *testing.T) {
 
 func TestAptReleaseErrors(t *testing.T) {
 	for name, release := range map[string]string{
-		"no lists":      "Origin: ALT Linux Team\nBLAKE2b:\n 00 1 base/srclist.classic.xz\n",
-		"no path":       "BLAKE2b:\n 00 1\n",
-		"no size":       "BLAKE2b:\n 00 big base/pkglist.classic.xz\n",
-		"dot segments":  "BLAKE2b:\n 00 1 base/pkglist.classic/../../x.xz\n",
-		"html":          "<html><body>Welcome</body></html>\n",
-		"only a digest": "BLAKE2b:\n",
+		"no lists":                  "Origin: ALT Linux Team\nBLAKE2b:\n 00 1 base/srclist.classic.xz\n",
+		"no path":                   "BLAKE2b:\n 00 1\n",
+		"no size":                   "BLAKE2b:\n 00 big base/pkglist.classic.xz\n",
+		"dot segments":              "BLAKE2b:\n 00 1 base/pkglist.classic/../../x.xz\n",
+		"html":                      "<html><body>Welcome</body></html>\n",
+		"only a digest":             "BLAKE2b:\n",
+		"two checksums of one list": "BLAKE2b:\n 00 1 base/pkglist.classic.xz\n 01 1 base/pkglist.classic.xz\n",
+		"two sizes of one list":     "BLAKE2b:\n 00 1 base/pkglist.classic.xz\n 00 2 base/pkglist.classic.xz\n",
 		"BLAKE2b of the uncompressed list only": "MD5Sum:\n 00 1 base/pkglist.classic.xz\n" +
 			"BLAKE2b:\n 00 1 base/pkglist.classic\n",
 		"BLAKE2b of one component only": "MD5Sum:\n 00 1 base/pkglist.classic.xz\n 00 1 base/pkglist.debuginfo.xz\n" +
@@ -295,6 +297,52 @@ func TestAptReleaseErrors(t *testing.T) {
 				t.Errorf("err = %v, want ErrMalformedMetadata", err)
 			}
 		})
+	}
+}
+
+// The limit is on the pkglists together, not on each of them.
+func TestAptDecompressedLimit(t *testing.T) {
+	classic, debuginfo := int64(len(encodeHeader(altCurl))), int64(len(encodeHeader(altCurlDebug)))
+	for name, test := range map[string]struct {
+		limit int64
+		over  bool
+	}{
+		"at the limit":            {classic + debuginfo, false},
+		"one byte over":           {classic + debuginfo - 1, true},
+		"each is under the limit": {max(classic, debuginfo), true},
+		"used up by the first":    {classic, true},
+		"first over":              {classic - 1, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, base := newAptRepo(t)
+			r := New(base, core.DefaultClient())
+			r.maxPrimarySize = test.limit
+			_, err := r.FetchMaintainers(context.Background(), "curl-debuginfo")
+			if !test.over {
+				if err != nil {
+					t.Error(err)
+				}
+				return
+			}
+			if !errors.Is(err, ErrMalformedMetadata) || !strings.Contains(err.Error(), "decompresses to more than") {
+				t.Errorf("err = %v, want ErrMalformedMetadata naming the limit", err)
+			}
+		})
+	}
+}
+
+func TestAptListedTwice(t *testing.T) {
+	rp, base := newAptRepo(t)
+	// Every section again, as if base/release listed each pkglist twice.
+	release := rp.files["base/release"]
+	sums := release[bytes.Index(release, []byte("MD5Sum:")):bytes.Index(release, []byte("-----"))]
+	rp.files["base/release"] = append(slices.Clone(sums), release...)
+	if _, err := New(base, core.DefaultClient()).FetchMaintainers(context.Background(), "curl"); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"repodata/repomd.xml", "base/release", "base/pkglist.classic.xz", "base/pkglist.debuginfo.xz"}
+	if !reflect.DeepEqual(rp.requests, want) {
+		t.Errorf("requests = %v, want %v", rp.requests, want)
 	}
 }
 
@@ -336,13 +384,18 @@ func TestAptMalformedPkglist(t *testing.T) {
 
 func TestAptPackageFileErrors(t *testing.T) {
 	const file = "RPMS.classic/curl-8.12.0-alt4.x86_64.rpm"
+	largeSignature := encodePackage(altCurl)
+	binary.BigEndian.PutUint32(largeSignature[rpmLeadSize+12:], maxHeaderStore+1)
 	for name, body := range map[string][]byte{
-		"another package": encodePackage(altCurlDebug),
-		"another version": encodePackage(withTags(altCurl, tags{tagRelease: "alt5"})),
-		"not a package":   []byte(strings.Repeat("<html>", 50)),
-		"cut short":       encodePackage(altCurl)[:200],
-		"license unread":  encodePackage(withTags(altCurl, tags{tagLicense: []uint32{1}})),
-		"empty":           {},
+		"another package":      encodePackage(altCurlDebug),
+		"another version":      encodePackage(withTags(altCurl, tags{tagRelease: "alt5"})),
+		"not a package":        []byte(strings.Repeat("<html>", 50)),
+		"cut short":            encodePackage(altCurl)[:200],
+		"cut in the signature": encodePackage(altCurl)[:rpmLeadSize+headerIntroSize+10],
+		"cut in the padding":   encodePackage(altCurl)[:rpmLeadSize+headerIntroSize+headerEntrySize+len("sig\x00")+1],
+		"signature too large":  largeSignature,
+		"license unread":       encodePackage(withTags(altCurl, tags{tagLicense: []uint32{1}})),
+		"empty":                {},
 	} {
 		t.Run(name, func(t *testing.T) {
 			rp, base := newAptRepo(t)

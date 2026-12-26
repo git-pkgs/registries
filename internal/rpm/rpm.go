@@ -36,8 +36,9 @@ const (
 
 	repomdPath = "repodata/repomd.xml"
 
-	// maxPrimarySize bounds the decompressed primary metadata, or a pkglist.
-	// Fedora 44 Everything x86_64 is about 185 MB.
+	// maxPrimarySize bounds the decompressed primary metadata, or the
+	// pkglists of a repository together. Fedora 44 Everything x86_64 is
+	// about 185 MB, the four lists of ALT Sisyphus x86_64 about 235 MB.
 	maxPrimarySize = 1 << 30
 	// maxZstdWindow bounds the window a zstd frame may ask the decoder to
 	// allocate. zstd --ultra -22 uses 128 MiB.
@@ -166,10 +167,12 @@ func (r *Registry) index(ctx context.Context) (map[string][]record, error) {
 	}
 	packages := map[string][]record{}
 	seen := map[string]bool{}
+	// One limit for all the files, however many are listed.
+	limited := &io.LimitedReader{N: r.maxPrimarySize + 1}
 	for _, file := range files {
 		fileURL := r.repoURL + "/" + file.href
 		err = r.client.Stream(ctx, fileURL, func(body io.Reader) error {
-			return r.readIndex(body, file, fileURL, func(rec record) {
+			return r.readIndex(body, file, fileURL, limited, func(rec record) {
 				key := rec.name + "\x00" + rec.evr() + "\x00" + rec.arch
 				if seen[key] {
 					return
@@ -283,8 +286,9 @@ func newHash(checksumType string) (hash.Hash, bool) {
 }
 
 // readIndex decompresses and parses an index file, checking the compressed
-// bytes against the listed checksum and size.
-func (r *Registry) readIndex(body io.Reader, file *indexFile, fileURL string, fn func(record)) error {
+// bytes against the listed checksum and size. The decompressed bytes count
+// towards limited.
+func (r *Registry) readIndex(body io.Reader, file *indexFile, fileURL string, limited *io.LimitedReader, fn func(record)) error {
 	counted := &countingReader{r: body}
 	if file.hash != nil {
 		counted.r = io.TeeReader(body, file.hash)
@@ -324,15 +328,13 @@ func (r *Registry) readIndex(body io.Reader, file *indexFile, fileURL string, fn
 		decoded = counted
 	}
 
-	limited := &io.LimitedReader{R: decoded, N: r.maxPrimarySize + 1}
-	if err := file.parse(limited, fn); err != nil {
-		if limited.N == 0 {
-			return fmt.Errorf("%w: %s decompresses to more than %d bytes", ErrMalformedMetadata, fileURL, r.maxPrimarySize)
-		}
-		return err
-	}
+	limited.R = decoded
+	err := file.parse(limited, fn)
 	if limited.N == 0 {
-		return fmt.Errorf("%w: %s decompresses to more than %d bytes", ErrMalformedMetadata, fileURL, r.maxPrimarySize)
+		return fmt.Errorf("%w: metadata decompresses to more than %d bytes, reading %s", ErrMalformedMetadata, r.maxPrimarySize, fileURL)
+	}
+	if err != nil {
+		return err
 	}
 	return check()
 }

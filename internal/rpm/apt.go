@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -87,9 +86,10 @@ var (
 
 // parseAptRelease returns the pkglist of each component base/release lists.
 // Branches up to p9 list MD5 checksums only; newer ones BLAKE2b as well, which
-// then has to cover every pkglist.
+// then has to cover every pkglist. One listed more than once is returned once.
 func parseAptRelease(data []byte) ([]*indexFile, error) {
 	var blake2bFiles, md5Files []*indexFile
+	listed := map[string]map[string]*indexFile{"BLAKE2b": {}, "MD5Sum": {}} // by section and path
 	section, hasBLAKE2b := "", false
 	for line := range strings.Lines(string(data)) {
 		line = strings.TrimRight(line, "\r\n")
@@ -101,7 +101,7 @@ func parseAptRelease(data []byte) ([]*indexFile, error) {
 			hasBLAKE2b = hasBLAKE2b || section == "BLAKE2b"
 			continue
 		}
-		if section != "BLAKE2b" && section != "MD5Sum" {
+		if listed[section] == nil {
 			continue
 		}
 		fields := strings.Fields(line)
@@ -116,13 +116,22 @@ func parseAptRelease(data []byte) ([]*indexFile, error) {
 		if err != nil || size <= 0 || !safeHref(href) {
 			return nil, fmt.Errorf("%w: %s: %s entry %q", ErrMalformedMetadata, aptReleasePath, section, line)
 		}
+		checksum := strings.ToLower(fields[0])
+		if have := listed[section][href]; have != nil {
+			if have.checksum != checksum || have.size != size {
+				return nil, fmt.Errorf("%w: %s lists %s twice in %s, with different checksums or sizes",
+					ErrMalformedMetadata, aptReleasePath, href, section)
+			}
+			continue
+		}
 		file := &indexFile{
 			href:     href,
 			listedIn: aptReleasePath,
-			checksum: strings.ToLower(fields[0]),
+			checksum: checksum,
 			size:     size,
 			parse:    parsePkglist,
 		}
+		listed[section][href] = file
 		if section == "MD5Sum" {
 			file.checksumType, file.hash = "md5", md5.New() //nolint:gosec // as listed by the repository
 			md5Files = append(md5Files, file)
@@ -139,7 +148,7 @@ func parseAptRelease(data []byte) ([]*indexFile, error) {
 	if hasBLAKE2b {
 		files = blake2bFiles
 		for _, file := range md5Files {
-			if !slices.ContainsFunc(files, func(f *indexFile) bool { return f.href == file.href }) {
+			if listed["BLAKE2b"][file.href] == nil {
 				return nil, fmt.Errorf("%w: %s lists no BLAKE2b checksum of %s", ErrMalformedMetadata, aptReleasePath, file.href)
 			}
 		}
@@ -181,26 +190,35 @@ type rawHeader struct {
 	store []byte
 }
 
-// readHeader reads one header. It returns io.EOF when r ends before it.
-func readHeader(r io.Reader) (*rawHeader, error) {
+// readHeaderIntro reads the start of a header and returns the sizes of the
+// index and the store that follow it. It returns io.EOF when r ends before it.
+func readHeaderIntro(r io.Reader) (indexSize, storeSize int, err error) {
 	var intro [headerIntroSize]byte
 	if _, err := io.ReadFull(r, intro[:]); err != nil {
-		return nil, err
+		return 0, 0, err
 	}
 	if !bytes.HasPrefix(intro[:], headerMagic) {
-		return nil, errors.New("no rpm header")
+		return 0, 0, errors.New("no rpm header")
 	}
 	count := binary.BigEndian.Uint32(intro[8:])
 	size := binary.BigEndian.Uint32(intro[12:])
 	if count > maxHeaderEntries || size > maxHeaderStore {
-		return nil, fmt.Errorf("rpm header of %d entries and %d bytes", count, size)
+		return 0, 0, fmt.Errorf("rpm header of %d entries and %d bytes", count, size)
+	}
+	return int(count) * headerEntrySize, int(size), nil
+}
+
+// readHeader reads one header. It returns io.EOF when r ends before it.
+func readHeader(r io.Reader) (*rawHeader, error) {
+	indexSize, storeSize, err := readHeaderIntro(r)
+	if err != nil {
+		return nil, err
 	}
 
 	// Copied rather than read into a slice of the size the header claims, so
 	// a short file doesn't make it allocate that much.
 	var data bytes.Buffer
-	indexSize := int64(count) * headerEntrySize
-	if _, err := io.CopyN(&data, r, indexSize+int64(size)); err != nil {
+	if _, err := io.CopyN(&data, r, int64(indexSize+storeSize)); err != nil {
 		if err == io.EOF {
 			err = io.ErrUnexpectedEOF
 		}
@@ -405,7 +423,7 @@ func (r *Registry) complete(ctx context.Context, rec record) (record, error) {
 }
 
 // readFileHeader reads the header of a package file, which follows a lead
-// and a signature header padded to 8 bytes.
+// and a signature header padded to 8 bytes. Those two are skipped.
 func readFileHeader(r io.Reader) (*header, error) {
 	br := bufio.NewReader(r)
 	lead := make([]byte, rpmLeadSize)
@@ -415,14 +433,13 @@ func readFileHeader(r io.Reader) (*header, error) {
 	if !bytes.HasPrefix(lead, leadMagic) {
 		return nil, errors.New("not an rpm package")
 	}
-	signature, err := readHeader(br)
+	indexSize, storeSize, err := readHeaderIntro(br)
 	if err != nil {
 		return nil, fmt.Errorf("signature: %w", err)
 	}
-	if over := len(signature.store) % signatureAlign; over > 0 {
-		if _, err := br.Discard(signatureAlign - over); err != nil {
-			return nil, err
-		}
+	padding := (signatureAlign - storeSize%signatureAlign) % signatureAlign
+	if _, err := br.Discard(indexSize + storeSize + padding); err != nil {
+		return nil, fmt.Errorf("signature: %w", err)
 	}
 	raw, err := readHeader(br)
 	if err != nil {
