@@ -2,187 +2,174 @@ package haxelib
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/git-pkgs/registries/internal/core"
 )
 
-func TestFetchPackage(t *testing.T) {
+// newFixtureServer stands in for lib.haxe.org. The remoting replies and
+// haxelib.json files in testdata were recorded from it, and a remoting call is
+// only answered when its __x value is exactly what the real server accepts.
+func newFixtureServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	infos := map[string]string{
+		"ay3:apiy5:infoshay5:hxcpph":  "hxcpp.hxr",
+		"ay3:apiy5:infoshay6:openflh": "openfl.hxr",
+	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/3.0/package-info/openfl" {
-			t.Errorf("unexpected path: %s", r.URL.Path)
-			w.WriteHeader(404)
-			return
+		switch r.URL.Path {
+		case "/api/3.0/index.n":
+			if r.Header.Get("X-Haxe-Remoting") != "1" {
+				_, _ = w.Write([]byte("Uncaught exception - Invalid remoting call"))
+				return
+			}
+			call := r.URL.Query().Get("__x")
+			file, ok := infos[call]
+			if !ok {
+				if call == "ay3:apiy5:infoshay12:nonexistent9h" {
+					_, _ = w.Write([]byte("hxrxy40:No%20such%20Project%20%3A%20nonexistent9"))
+					return
+				}
+				_, _ = w.Write([]byte("hxrxy38:Invalid%20char%20%20at%20position%2027"))
+				return
+			}
+			data, err := os.ReadFile(filepath.Join("testdata", file))
+			if err != nil {
+				t.Error(err)
+			}
+			_, _ = w.Write(data)
+		case "/p/flixel-addons/3.3.2/raw-files/haxelib.json":
+			serveFile(t, w, "flixel-addons-3.3.2.haxelib.json")
+		case "/p/openfl/9.5.3/raw-files/haxelib.json":
+			serveFile(t, w, "openfl-9.5.3.haxelib.json")
+		default:
+			w.WriteHeader(http.StatusNotFound)
 		}
-
-		resp := packageResponse{
-			Name:         "openfl",
-			Description:  "Open Flash Library",
-			Website:      "https://github.com/openfl/openfl",
-			License:      "MIT",
-			Tags:         []string{"graphics", "game"},
-			Owner:        "jdonaldson",
-			Contributors: []string{"player-03", "Aurel300"},
-			Downloads:    50000,
-			Versions: []versionInfo{
-				{Version: "9.2.0"},
-				{Version: "9.1.0"},
-			},
-		}
-		_ = json.NewEncoder(w).Encode(resp)
 	}))
-	defer server.Close()
+	t.Cleanup(server.Close)
+	return server
+}
 
-	reg := New(server.URL, core.DefaultClient())
-	pkg, err := reg.FetchPackage(context.Background(), "openfl")
+func serveFile(t *testing.T, w http.ResponseWriter, name string) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("testdata", name))
+	if err != nil {
+		t.Error(err)
+	}
+	_, _ = w.Write(data)
+}
+
+func TestFetchPackage(t *testing.T) {
+	reg := New(newFixtureServer(t).URL, core.DefaultClient())
+
+	pkg, err := reg.FetchPackage(context.Background(), "hxcpp")
 	if err != nil {
 		t.Fatalf("FetchPackage failed: %v", err)
 	}
-
-	if pkg.Name != "openfl" {
-		t.Errorf("expected name 'openfl', got %q", pkg.Name)
+	if pkg.Name != "hxcpp" || pkg.Licenses != "BSD" || pkg.LatestVersion != "4.3.2" {
+		t.Errorf("FetchPackage(hxcpp) = %+v", pkg)
 	}
-	if pkg.Description != "Open Flash Library" {
-		t.Errorf("unexpected description: %q", pkg.Description)
+	if pkg.Repository != "https://github.com/HaxeFoundation/hxcpp" {
+		t.Errorf("Repository = %q", pkg.Repository)
 	}
-	if pkg.Licenses != "MIT" {
-		t.Errorf("unexpected license: %q", pkg.Licenses)
+	if len(pkg.Keywords) != 3 || pkg.Keywords[0] != "cpp" {
+		t.Errorf("Keywords = %v", pkg.Keywords)
 	}
-	if pkg.Repository != "https://github.com/openfl/openfl" {
-		t.Errorf("unexpected repository: %q", pkg.Repository)
-	}
-	if len(pkg.Keywords) != 2 {
-		t.Errorf("expected 2 keywords, got %d", len(pkg.Keywords))
+	if pkg.Metadata["owner"] != "gamehaxe" {
+		t.Errorf("owner = %v", pkg.Metadata["owner"])
 	}
 }
 
 func TestFetchPackageDoesNotUseNonForgeWebsiteAsRepository(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		resp := packageResponse{
-			Name:    "example",
-			Website: "https://example.com/packages/example",
-		}
-		_ = json.NewEncoder(w).Encode(resp)
-	}))
-	defer server.Close()
+	reg := New(newFixtureServer(t).URL, core.DefaultClient())
 
-	reg := New(server.URL, core.DefaultClient())
-	pkg, err := reg.FetchPackage(context.Background(), "example")
+	// The openfl website is www.openfl.org, which is not a source repository.
+	pkg, err := reg.FetchPackage(context.Background(), "openfl")
 	if err != nil {
 		t.Fatalf("FetchPackage failed: %v", err)
 	}
-
-	if pkg.Repository != "" {
-		t.Errorf("expected no repository, got %q", pkg.Repository)
+	if pkg.Homepage != "http://www.openfl.org" || pkg.Repository != "" {
+		t.Errorf("Homepage = %q, Repository = %q", pkg.Homepage, pkg.Repository)
+	}
+	if pkg.Description != "The \"Open Flash Library\" for fast 2D development" {
+		t.Errorf("Description = %q", pkg.Description)
 	}
 }
 
 func TestFetchVersions(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		resp := packageResponse{
-			Name:    "lime",
-			License: "MIT",
-			Versions: []versionInfo{
-				{Version: "8.0.0"},
-				{Version: "8.0.1"},
-				{Version: "8.0.2"},
-			},
-		}
-		_ = json.NewEncoder(w).Encode(resp)
-	}))
-	defer server.Close()
+	reg := New(newFixtureServer(t).URL, core.DefaultClient())
 
-	reg := New(server.URL, core.DefaultClient())
-	versions, err := reg.FetchVersions(context.Background(), "lime")
+	versions, err := reg.FetchVersions(context.Background(), "openfl")
 	if err != nil {
 		t.Fatalf("FetchVersions failed: %v", err)
 	}
-
-	if len(versions) != 3 {
-		t.Fatalf("expected 3 versions, got %d", len(versions))
+	if len(versions) != 180 {
+		t.Fatalf("got %d versions, want 180", len(versions))
 	}
-
-	// Should be reversed (newest first)
-	if versions[0].Number != "8.0.2" {
-		t.Errorf("expected first version '8.0.2', got %q", versions[0].Number)
+	if versions[0].Number != "9.5.3" || versions[len(versions)-1].Number != "1.0.0-rc.1" {
+		t.Errorf("order is %s ... %s, want newest first", versions[0].Number, versions[len(versions)-1].Number)
 	}
-	if versions[0].Licenses != "MIT" {
-		t.Errorf("unexpected license: %q", versions[0].Licenses)
+	if want := time.Date(2026, 12, 25, 7, 15, 40, 0, time.UTC); !versions[0].PublishedAt.Equal(want) {
+		t.Errorf("PublishedAt = %v, want %v", versions[0].PublishedAt, want)
+	}
+	if versions[0].Licenses != "MIT" || versions[0].Metadata["comments"] != "Various bug fixes" {
+		t.Errorf("version = %+v", versions[0])
 	}
 }
 
 func TestFetchDependencies(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		resp := packageResponse{
-			Name: "openfl",
-			Versions: []versionInfo{
-				{
-					Version: "9.2.0",
-					Dependencies: map[string]string{
-						"lime":   "8.0.2",
-						"hxcpp":  "",
-						"format": "3.4.0",
-					},
-				},
-			},
-		}
-		_ = json.NewEncoder(w).Encode(resp)
-	}))
-	defer server.Close()
+	reg := New(newFixtureServer(t).URL, core.DefaultClient())
 
-	reg := New(server.URL, core.DefaultClient())
-	deps, err := reg.FetchDependencies(context.Background(), "openfl", "9.2.0")
+	deps, err := reg.FetchDependencies(context.Background(), "flixel-addons", "3.3.2")
 	if err != nil {
 		t.Fatalf("FetchDependencies failed: %v", err)
 	}
-
-	if len(deps) != 3 {
-		t.Fatalf("expected 3 dependencies, got %d", len(deps))
+	if len(deps) != 1 || deps[0].Name != "flixel" || deps[0].Requirements != "" || deps[0].Scope != core.Runtime {
+		t.Errorf("deps = %+v, want flixel", deps)
 	}
 
-	reqMap := make(map[string]string)
-	for _, d := range deps {
-		reqMap[d.Name] = d.Requirements
-	}
-
-	if reqMap["lime"] != "8.0.2" {
-		t.Errorf("unexpected lime requirement: %q", reqMap["lime"])
-	}
-	if reqMap["hxcpp"] != "" {
-		t.Errorf("expected no requirement for hxcpp, got %q", reqMap["hxcpp"])
+	deps, err = reg.FetchDependencies(context.Background(), "openfl", "9.5.3")
+	if err != nil || len(deps) != 0 {
+		t.Errorf("openfl deps = %+v, %v, want none", deps, err)
 	}
 }
 
 func TestFetchMaintainers(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		resp := packageResponse{
-			Name:         "openfl",
-			Owner:        "jdonaldson",
-			Contributors: []string{"player-03", "jdonaldson", "Aurel300"},
-		}
-		_ = json.NewEncoder(w).Encode(resp)
-	}))
-	defer server.Close()
+	reg := New(newFixtureServer(t).URL, core.DefaultClient())
 
-	reg := New(server.URL, core.DefaultClient())
 	maintainers, err := reg.FetchMaintainers(context.Background(), "openfl")
 	if err != nil {
 		t.Fatalf("FetchMaintainers failed: %v", err)
 	}
-
-	// Owner + 2 unique contributors (jdonaldson is both owner and contributor, deduplicated)
 	if len(maintainers) != 3 {
-		t.Fatalf("expected 3 maintainers, got %d", len(maintainers))
+		t.Fatalf("maintainers = %+v, want the owner and two contributors", maintainers)
 	}
+	if maintainers[0].Login != "singmajesty" || maintainers[0].Role != "owner" {
+		t.Errorf("first = %+v, want the owner", maintainers[0])
+	}
+	if maintainers[1].Login != "bowlerhat" || maintainers[1].Name != "Bowler Hat LLC" || maintainers[1].Role != "contributor" {
+		t.Errorf("second = %+v", maintainers[1])
+	}
+}
 
-	if maintainers[0].Login != "jdonaldson" {
-		t.Errorf("expected first maintainer 'jdonaldson', got %q", maintainers[0].Login)
+func TestNotFound(t *testing.T) {
+	reg := New(newFixtureServer(t).URL, core.DefaultClient())
+
+	var notFound *core.NotFoundError
+	if _, err := reg.FetchPackage(context.Background(), "nonexistent9"); !errors.As(err, &notFound) {
+		t.Errorf("FetchPackage err = %v, want NotFoundError", err)
 	}
-	if maintainers[0].Role != "owner" {
-		t.Errorf("expected role 'owner', got %q", maintainers[0].Role)
+	if _, err := reg.FetchVersions(context.Background(), "nonexistent9"); !errors.As(err, &notFound) {
+		t.Errorf("FetchVersions err = %v, want NotFoundError", err)
+	}
+	if _, err := reg.FetchDependencies(context.Background(), "openfl", "0.0.0"); !errors.As(err, &notFound) {
+		t.Errorf("FetchDependencies err = %v, want NotFoundError for an unknown version", err)
 	}
 }
 
