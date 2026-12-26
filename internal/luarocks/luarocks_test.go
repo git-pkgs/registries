@@ -2,148 +2,172 @@ package luarocks
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync/atomic"
 	"testing"
 
 	"github.com/git-pkgs/registries/internal/core"
 )
 
-func TestFetchPackage(t *testing.T) {
+// newFixtureServer serves the files in testdata, recorded from luarocks.org,
+// and counts the requests for the manifest.
+func newFixtureServer(t *testing.T) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
+	var manifests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/1/luasocket" {
-			t.Errorf("unexpected path: %s", r.URL.Path)
-			w.WriteHeader(404)
+		if r.URL.Path == "/manifest.json" {
+			manifests.Add(1)
+		}
+		data, err := os.ReadFile(filepath.Join("testdata", filepath.Base(r.URL.Path)))
+		if err != nil {
+			w.WriteHeader(http.StatusNotFound)
 			return
 		}
-
-		resp := moduleResponse{
-			Name:        "luasocket",
-			Description: "Network support for the Lua language",
-			Homepage:    "https://github.com/lunarmodules/luasocket",
-			License:     "MIT",
-			Labels:      []string{"networking", "socket"},
-			Versions: map[string][]rockVersion{
-				"3.1.0-1": {},
-				"3.0.0-1": {},
-			},
-			Maintainers: []maintainerInfo{{Name: "hisham"}},
-		}
-		_ = json.NewEncoder(w).Encode(resp)
+		_, _ = w.Write(data)
 	}))
-	defer server.Close()
+	t.Cleanup(server.Close)
+	return server, &manifests
+}
 
+func TestFetchPackage(t *testing.T) {
+	server, _ := newFixtureServer(t)
 	reg := New(server.URL, core.DefaultClient())
-	pkg, err := reg.FetchPackage(context.Background(), "luasocket")
+
+	tests := []struct {
+		name, want, description, homepage, repository, license, latest string
+	}{
+		{"luasocket", "luasocket", "Network support for the Lua language", "https://github.com/lunarmodules/luasocket", "https://github.com/lunarmodules/luasocket", "MIT", "3.1.0-1"},
+		{"dkjson", "dkjson", "David Kolf's JSON module for Lua", "https://dkolf.de/dkjson-lua/", "", "MIT/X11", "2.11-1"},
+		{"DKJSON", "dkjson", "David Kolf's JSON module for Lua", "https://dkolf.de/dkjson-lua/", "", "MIT/X11", "2.11-1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			pkg, err := reg.FetchPackage(context.Background(), tt.name)
+			if err != nil {
+				t.Fatalf("FetchPackage failed: %v", err)
+			}
+			if pkg.Name != tt.want || pkg.Description != tt.description || pkg.Homepage != tt.homepage ||
+				pkg.Repository != tt.repository || pkg.Licenses != tt.license || pkg.LatestVersion != tt.latest {
+				t.Errorf("FetchPackage(%s) = %+v", tt.name, pkg)
+			}
+		})
+	}
+}
+
+func TestFetchPackageWithComputedRockspecFields(t *testing.T) {
+	server, _ := newFixtureServer(t)
+	reg := New(server.URL, core.DefaultClient())
+
+	// The penlight rockspec computes its package and version from locals and
+	// builds its homepage in code, so only the plain fields are read.
+	pkg, err := reg.FetchPackage(context.Background(), "penlight")
 	if err != nil {
 		t.Fatalf("FetchPackage failed: %v", err)
 	}
-
-	if pkg.Name != "luasocket" {
-		t.Errorf("expected name 'luasocket', got %q", pkg.Name)
+	if pkg.Name != "penlight" || pkg.LatestVersion != "1.15.0-1" || pkg.Licenses != "MIT/X11" {
+		t.Errorf("FetchPackage(penlight) = %+v", pkg)
 	}
-	if pkg.Description != "Network support for the Lua language" {
-		t.Errorf("unexpected description: %q", pkg.Description)
-	}
-	if pkg.Licenses != "MIT" {
-		t.Errorf("unexpected license: %q", pkg.Licenses)
-	}
-	if len(pkg.Keywords) != 2 {
-		t.Errorf("expected 2 keywords, got %d", len(pkg.Keywords))
+	if len(pkg.Maintainers) != 1 || pkg.Maintainers[0].Login != "thijs@thijsschreijer.nl" {
+		t.Errorf("Maintainers = %+v", pkg.Maintainers)
 	}
 }
 
 func TestFetchVersions(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		resp := moduleResponse{
-			Name:    "lpeg",
-			License: "MIT",
-			Versions: map[string][]rockVersion{
-				"1.0.2-1": {},
-				"1.0.1-1": {},
-				"1.0.0-1": {},
-			},
-		}
-		_ = json.NewEncoder(w).Encode(resp)
-	}))
-	defer server.Close()
-
+	server, _ := newFixtureServer(t)
 	reg := New(server.URL, core.DefaultClient())
-	versions, err := reg.FetchVersions(context.Background(), "lpeg")
-	if err != nil {
-		t.Fatalf("FetchVersions failed: %v", err)
-	}
 
-	if len(versions) != 3 {
-		t.Fatalf("expected 3 versions, got %d", len(versions))
+	tests := []struct {
+		name string
+		want []string
+	}{
+		{"luasocket", []string{"3.1.0-1", "3.0.0-1", "3.0rc1-2", "3.0rc1-1", "2.0.2-6", "2.0.2-5", "2.0.2-4", "2.0.2-3", "2.0.2-2", "2.0.2-1", "2.0.1-3", "2.0.1-2"}},
+		{"dkjson", []string{"2.11-1", "2.10-1", "2.9-1", "2.8-2", "2.8-1", "2.7-1", "2.6-1", "2.5-3", "2.5-2", "2.5-1", "2.4-1", "2.3-1", "2.2-1", "2.1-1"}},
 	}
-
-	if versions[0].Licenses != "MIT" {
-		t.Errorf("unexpected license: %q", versions[0].Licenses)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			versions, err := reg.FetchVersions(context.Background(), tt.name)
+			if err != nil {
+				t.Fatalf("FetchVersions failed: %v", err)
+			}
+			var got []string
+			for _, v := range versions {
+				got = append(got, v.Number)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("versions = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }
 
 func TestFetchDependencies(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/1/penlight/1.13.1-1" {
-			w.WriteHeader(404)
-			return
-		}
-
-		resp := rockspec{
-			Package: "penlight",
-			Version: "1.13.1-1",
-			Dependencies: []string{
-				"lua >= 5.1",
-				"luafilesystem",
-			},
-		}
-		_ = json.NewEncoder(w).Encode(resp)
-	}))
-	defer server.Close()
-
+	server, _ := newFixtureServer(t)
 	reg := New(server.URL, core.DefaultClient())
-	deps, err := reg.FetchDependencies(context.Background(), "penlight", "1.13.1-1")
+
+	deps, err := reg.FetchDependencies(context.Background(), "penlight", "1.15.0-1")
 	if err != nil {
 		t.Fatalf("FetchDependencies failed: %v", err)
 	}
-
-	// "lua" should be filtered out
-	if len(deps) != 1 {
-		t.Fatalf("expected 1 dependency (lua filtered), got %d", len(deps))
+	if len(deps) != 1 || deps[0].Name != "luafilesystem" || deps[0].Scope != core.Runtime {
+		t.Errorf("deps = %+v, want luafilesystem", deps)
 	}
 
-	if deps[0].Name != "luafilesystem" {
-		t.Errorf("expected dependency 'luafilesystem', got %q", deps[0].Name)
+	// The lua dependency is the interpreter, not a package.
+	deps, err = reg.FetchDependencies(context.Background(), "luasocket", "3.1.0-1")
+	if err != nil || len(deps) != 0 {
+		t.Errorf("luasocket deps = %+v, %v, want none", deps, err)
 	}
 }
 
 func TestFetchMaintainers(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		resp := moduleResponse{
-			Name: "luasec",
-			Maintainers: []maintainerInfo{
-				{Name: "brunoos"},
-				{Name: "hisham"},
-			},
-		}
-		_ = json.NewEncoder(w).Encode(resp)
-	}))
-	defer server.Close()
-
+	server, _ := newFixtureServer(t)
 	reg := New(server.URL, core.DefaultClient())
-	maintainers, err := reg.FetchMaintainers(context.Background(), "luasec")
-	if err != nil {
-		t.Fatalf("FetchMaintainers failed: %v", err)
-	}
 
-	if len(maintainers) != 2 {
-		t.Fatalf("expected 2 maintainers, got %d", len(maintainers))
+	maintainers, err := reg.FetchMaintainers(context.Background(), "penlight")
+	if err != nil || len(maintainers) != 1 || maintainers[0].Login != "thijs@thijsschreijer.nl" {
+		t.Errorf("penlight maintainers = %+v, %v", maintainers, err)
 	}
+	maintainers, err = reg.FetchMaintainers(context.Background(), "dkjson")
+	if err != nil || len(maintainers) != 0 {
+		t.Errorf("dkjson maintainers = %+v, %v, want none", maintainers, err)
+	}
+}
 
-	if maintainers[0].Login != "brunoos" {
-		t.Errorf("expected first maintainer 'brunoos', got %q", maintainers[0].Login)
+func TestNotFound(t *testing.T) {
+	server, _ := newFixtureServer(t)
+	reg := New(server.URL, core.DefaultClient())
+
+	var notFound *core.NotFoundError
+	if _, err := reg.FetchPackage(context.Background(), "nonexistent"); !errors.As(err, &notFound) {
+		t.Errorf("FetchPackage err = %v, want NotFoundError", err)
+	}
+	if _, err := reg.FetchVersions(context.Background(), "nonexistent"); !errors.As(err, &notFound) {
+		t.Errorf("FetchVersions err = %v, want NotFoundError", err)
+	}
+	if _, err := reg.FetchDependencies(context.Background(), "luasocket", "9.9.9-1"); !errors.As(err, &notFound) {
+		t.Errorf("FetchDependencies err = %v, want NotFoundError for an unknown version", err)
+	}
+}
+
+func TestManifestIsFetchedOnce(t *testing.T) {
+	server, manifests := newFixtureServer(t)
+	reg := New(server.URL, core.DefaultClient())
+
+	for _, name := range []string{"luasocket", "dkjson"} {
+		if _, err := reg.FetchVersions(context.Background(), name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := reg.FetchPackage(context.Background(), "luasocket"); err != nil {
+		t.Fatal(err)
+	}
+	if got := manifests.Load(); got != 1 {
+		t.Errorf("manifest fetched %d times, want 1", got)
 	}
 }
 

@@ -223,9 +223,9 @@ Description: A system for 'declaratively' creating graphics,
 
 ## LuaRocks
 
-**API:** `https://luarocks.org/api/1/{name}`
+**Versions:** `https://luarocks.org/manifest.json` lists every package with its versions, as `3.1.0-1` (version and revision). The `/api/1/{name}` routes take an API key in that position, so they are not used.
 
-**Rockspec:** Dependencies in `dependencies` array as strings: `"lua >= 5.1"`
+**Metadata and dependencies:** `https://luarocks.org/{name}-{version}.rockspec`. A rockspec is a Lua script, so it is read as data and never run: only top-level `name = value` assignments of strings and tables of strings are read, and computed fields are skipped. Dependencies are strings in the `dependencies` table: `"lua >= 5.1"`.
 
 ## Nimble
 

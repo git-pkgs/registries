@@ -3,11 +3,16 @@ package luarocks
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/git-pkgs/registries/internal/core"
+	"github.com/git-pkgs/registries/internal/urlparser"
 )
 
 const (
@@ -25,6 +30,10 @@ type Registry struct {
 	baseURL string
 	client  *core.Client
 	urls    *URLs
+
+	mu      sync.Mutex
+	index   map[string][]string // package to versions, newest first
+	fetched time.Time
 }
 
 func New(baseURL string, client *core.Client) *Registry {
@@ -47,111 +56,163 @@ func (r *Registry) URLs() core.URLBuilder { //nolint:ireturn
 	return r.urls
 }
 
-type moduleResponse struct {
-	Name        string                   `json:"name"`
-	Description string                   `json:"description"`
-	Homepage    string                   `json:"homepage"`
-	License     string                   `json:"license"`
-	Labels      []string                 `json:"labels"`
-	Versions    map[string][]rockVersion `json:"versions"`
-	Maintainers []maintainerInfo         `json:"maintainers"`
+// manifest is the public package index, https://luarocks.org/manifest.json. Its
+// repository maps each package to its versions, and only those names are read.
+type manifest struct {
+	Repository map[string]map[string]json.RawMessage `json:"repository"`
 }
 
-type rockVersion struct {
-	RockfileURL string `json:"rockfile_url"`
-	ArchiveURL  string `json:"arch_url"`
+// manifestTTL is how long a downloaded manifest is reused. The manifest lists
+// every package and is several megabytes.
+const manifestTTL = 10 * time.Minute
+
+// versionsOf returns the versions of a package, newest first, along with the
+// name the manifest lists it under. Package names are not case sensitive.
+func (r *Registry) versionsOf(ctx context.Context, name string) (string, []string, error) {
+	index, err := r.packageIndex(ctx)
+	if err != nil {
+		return "", nil, err
+	}
+	key := strings.ToLower(name)
+	versions, ok := index[key]
+	if !ok || len(versions) == 0 {
+		return "", nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name}
+	}
+	return key, versions, nil
 }
 
-type maintainerInfo struct {
-	Name string `json:"name"`
+func (r *Registry) packageIndex(ctx context.Context) (map[string][]string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.index != nil && time.Since(r.fetched) < manifestTTL {
+		return r.index, nil
+	}
+
+	body, err := r.client.GetBody(ctx, r.baseURL+"/manifest.json")
+	if err != nil {
+		return nil, err
+	}
+	var m manifest
+	if err := json.Unmarshal(body, &m); err != nil {
+		return nil, fmt.Errorf("decoding manifest: %w", err)
+	}
+
+	index := make(map[string][]string, len(m.Repository))
+	for pkg, versions := range m.Repository {
+		list := make([]string, 0, len(versions))
+		for v := range versions {
+			list = append(list, v)
+		}
+		sort.Slice(list, func(i, j int) bool { return compareVersions(list[i], list[j]) > 0 })
+		index[strings.ToLower(pkg)] = list
+	}
+	r.index, r.fetched = index, time.Now()
+	return index, nil
 }
 
-type rockspec struct {
-	Package      string              `json:"package"`
-	Version      string              `json:"version"`
-	Description  rockspecDescription `json:"description"`
-	Dependencies []string            `json:"dependencies"`
-	Source       rockspecSource      `json:"source"`
+// fetchRockspec downloads and reads the rockspec of one version.
+func (r *Registry) fetchRockspec(ctx context.Context, key, version string) (*rockspec, error) {
+	body, err := r.client.GetBody(ctx, fmt.Sprintf("%s/%s-%s.rockspec", r.baseURL, key, version))
+	if err != nil {
+		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
+			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: key, Version: version}
+		}
+		return nil, err
+	}
+	return parseRockspec(string(body)), nil
 }
 
-type rockspecDescription struct {
-	Summary             string `json:"summary"`
-	DetailedDescription string `json:"detailed"`
-	Homepage            string `json:"homepage"`
-	License             string `json:"license"`
-	Maintainer          string `json:"maintainer"`
+// repositoryOf returns the source repository of a rockspec. Its source url is
+// often a release tarball, which is not a repository, so only a git url or a
+// known forge is read, and the homepage is tried when the source is neither.
+func repositoryOf(spec *rockspec) string {
+	for _, candidate := range []string{spec.Source.URL, spec.Description.Homepage} {
+		if isRepositoryURL(candidate) {
+			return urlparser.Parse(candidate)
+		}
+	}
+	return ""
 }
 
-type rockspecSource struct {
-	URL string `json:"url"`
+func isRepositoryURL(rawURL string) bool {
+	if strings.HasPrefix(rawURL, "git+") || strings.HasPrefix(rawURL, "git:") || strings.HasPrefix(rawURL, "git@") {
+		return true
+	}
+	for _, forge := range []string{"github.com/", "gitlab.com/", "bitbucket.org/", "codeberg.org/", "git.sr.ht/"} {
+		if strings.Contains(rawURL, forge) {
+			return !strings.HasSuffix(rawURL, ".tar.gz") && !strings.HasSuffix(rawURL, ".zip")
+		}
+	}
+	return false
+}
+
+// latestVersion returns the newest version that is not a development one such
+// as scm-1 or dev-1, or the newest of all when there is no other.
+func latestVersion(versions []string) string {
+	for _, v := range versions {
+		if !isDevVersion(v) {
+			return v
+		}
+	}
+	return versions[0]
 }
 
 func (r *Registry) FetchPackage(ctx context.Context, name string) (*core.Package, error) {
-	url := fmt.Sprintf("%s/api/1/%s", r.baseURL, name)
-
-	var resp moduleResponse
-	if err := r.client.GetJSON(ctx, url, &resp); err != nil {
-		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
-			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name}
-		}
+	key, versions, err := r.versionsOf(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	latest := latestVersion(versions)
+	spec, err := r.fetchRockspec(ctx, key, latest)
+	if err != nil {
 		return nil, err
 	}
 
-	return &core.Package{
-		Name:        resp.Name,
-		Description: resp.Description,
-		Homepage:    resp.Homepage,
-		Licenses:    resp.License,
-		Keywords:    resp.Labels,
-	}, nil
+	description := spec.Description.Summary
+	if description == "" {
+		description, _, _ = strings.Cut(strings.TrimSpace(spec.Description.Detailed), "\n")
+	}
+	pkg := &core.Package{
+		Name:          key,
+		Description:   description,
+		Homepage:      spec.Description.Homepage,
+		Repository:    repositoryOf(spec),
+		Licenses:      spec.Description.License,
+		LatestVersion: latest,
+	}
+	if spec.Description.Maintainer != "" {
+		pkg.Maintainers = []core.Maintainer{{Login: spec.Description.Maintainer}}
+	}
+	return pkg, nil
 }
 
 func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Version, error) {
-	url := fmt.Sprintf("%s/api/1/%s", r.baseURL, name)
-
-	var resp moduleResponse
-	if err := r.client.GetJSON(ctx, url, &resp); err != nil {
-		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
-			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name}
-		}
+	_, versions, err := r.versionsOf(ctx, name)
+	if err != nil {
 		return nil, err
 	}
-
-	// Extract version numbers
-	versionNumbers := make([]string, 0, len(resp.Versions))
-	for v := range resp.Versions {
-		versionNumbers = append(versionNumbers, v)
+	result := make([]core.Version, 0, len(versions))
+	for _, v := range versions {
+		result = append(result, core.Version{Number: v})
 	}
-
-	// Sort versions (newest first by string comparison - not perfect for semver)
-	sort.Sort(sort.Reverse(sort.StringSlice(versionNumbers)))
-
-	versions := make([]core.Version, 0, len(versionNumbers))
-	for _, v := range versionNumbers {
-		versions = append(versions, core.Version{
-			Number:   v,
-			Licenses: resp.License,
-		})
-	}
-
-	return versions, nil
+	return result, nil
 }
 
 func (r *Registry) FetchDependencies(ctx context.Context, name, version string) ([]core.Dependency, error) {
-	// LuaRocks stores dependencies in the rockspec file
-	// We need to fetch the manifest for the specific version
-	url := fmt.Sprintf("%s/api/1/%s/%s", r.baseURL, name, version)
-
-	var resp rockspec
-	if err := r.client.GetJSON(ctx, url, &resp); err != nil {
-		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
-			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name, Version: version}
-		}
+	key, versions, err := r.versionsOf(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.Contains(versions, version) {
+		return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name, Version: version}
+	}
+	spec, err := r.fetchRockspec(ctx, key, version)
+	if err != nil {
 		return nil, err
 	}
 
 	var deps []core.Dependency
-	for _, dep := range resp.Dependencies {
+	for _, dep := range spec.Dependencies {
 		depName, requirements := parseDependency(dep)
 		if depName == "" || depName == "lua" {
 			continue
@@ -186,26 +247,18 @@ func parseDependency(dep string) (name, requirements string) {
 }
 
 func (r *Registry) FetchMaintainers(ctx context.Context, name string) ([]core.Maintainer, error) {
-	url := fmt.Sprintf("%s/api/1/%s", r.baseURL, name)
-
-	var resp moduleResponse
-	if err := r.client.GetJSON(ctx, url, &resp); err != nil {
-		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
-			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name}
-		}
+	key, versions, err := r.versionsOf(ctx, name)
+	if err != nil {
 		return nil, err
 	}
-
-	var maintainers []core.Maintainer
-	for _, m := range resp.Maintainers {
-		if m.Name != "" {
-			maintainers = append(maintainers, core.Maintainer{
-				Login: m.Name,
-			})
-		}
+	spec, err := r.fetchRockspec(ctx, key, latestVersion(versions))
+	if err != nil {
+		return nil, err
 	}
-
-	return maintainers, nil
+	if spec.Description.Maintainer == "" {
+		return nil, nil
+	}
+	return []core.Maintainer{{Login: spec.Description.Maintainer}}, nil
 }
 
 type URLs struct {
