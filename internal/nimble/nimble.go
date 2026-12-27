@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -53,8 +54,6 @@ func New(baseURL string, client *core.Client) *Registry {
 		baseURL: strings.TrimSuffix(baseURL, "/"),
 		client:  client,
 	}
-	// The default registry reads the official catalog. A registry at another
-	// URL, such as a mirror of the directory, serves its own at /packages.json.
 	r.catalogURL = DefaultCatalogURL
 	if r.baseURL != DefaultURL {
 		r.catalogURL = r.baseURL + "/packages.json"
@@ -88,8 +87,6 @@ type catalogEntry struct {
 	Author      string   `json:"author"`
 }
 
-// catalogTTL is how long a downloaded catalog is reused. It lists about three
-// thousand packages and is over a megabyte.
 const catalogTTL = 10 * time.Minute
 
 // normalizeName compares package names the way Nimble does: without case and
@@ -167,8 +164,9 @@ func (r *Registry) FetchPackage(ctx context.Context, name string) (*core.Package
 	if aliased {
 		metadata["alias"] = name
 	}
-	if entry.Subdir != "" {
-		metadata["subdir"] = entry.Subdir
+	repoURL, querySubdir := splitRepositoryURL(entry.URL)
+	if subdir := cmp.Or(entry.Subdir, querySubdir); subdir != "" {
+		metadata["subdir"] = subdir
 	}
 	if entry.Author != "" {
 		metadata["author"] = entry.Author
@@ -178,11 +176,22 @@ func (r *Registry) FetchPackage(ctx context.Context, name string) (*core.Package
 		Name:        entry.Name,
 		Description: entry.Description,
 		Homepage:    homepage,
-		Repository:  urlparser.Parse(entry.URL),
+		Repository:  urlparser.Parse(repoURL),
 		Licenses:    entry.License,
 		Keywords:    entry.Tags,
 		Metadata:    metadata,
 	}, nil
+}
+
+// splitRepositoryURL separates a catalog URL from its ?subdir= query, which
+// names the package directory in a repository that holds several packages.
+func splitRepositoryURL(raw string) (repoURL, subdir string) {
+	base, query, found := strings.Cut(raw, "?")
+	if !found {
+		return strings.TrimRight(raw, "/"), ""
+	}
+	values, _ := url.ParseQuery(query)
+	return strings.TrimRight(base, "/"), values.Get("subdir")
 }
 
 // FetchVersions lists the release tags of the package repository, as Nimble
@@ -196,7 +205,7 @@ func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Versi
 		return nil, fmt.Errorf("nimble: %s is a %q repository, and only git tags can be listed: %w", entry.Name, entry.Method, errors.ErrUnsupported)
 	}
 
-	repoURL := strings.TrimRight(entry.URL, "/")
+	repoURL, _ := splitRepositoryURL(entry.URL)
 	body, err := r.client.GetBody(ctx, repoURL+"/info/refs?service=git-upload-pack")
 	if err != nil {
 		return nil, fmt.Errorf("listing the tags of %s: %w", repoURL, err)
@@ -219,17 +228,14 @@ func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Versi
 		})
 	}
 
-	// Newest first. A stable sort keeps tags of the same version in the order
-	// the repository lists them.
 	slices.SortStableFunc(versions, func(a, b core.Version) int {
 		return vers.Compare(b.Number, a.Number)
 	})
+	versions = slices.CompactFunc(versions, func(a, b core.Version) bool { return a.Number == b.Number })
 
 	return versions, nil
 }
 
-// FetchDependencies is not supported. The requirements of a package are in the
-// .nimble file of each version, which is a script and is not read.
 func (r *Registry) FetchDependencies(ctx context.Context, name, version string) ([]core.Dependency, error) {
 	return nil, fmt.Errorf("nimble: requirements are in the .nimble file of each version, which is not read: %w", errors.ErrUnsupported)
 }

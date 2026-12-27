@@ -8,11 +8,7 @@ import (
 	"strings"
 )
 
-// A git server advertises its refs at info/refs?service=git-upload-pack as
-// pkt-lines: four hex digits with the length of the line including those four,
-// then the payload, and 0000 as a flush packet. The first line names the
-// service, and each ref line is "<sha> <ref>", with the capabilities after a
-// NUL on the first one.
+// A git server lists its refs at info/refs?service=git-upload-pack as pkt-lines.
 
 const (
 	pktHeaderLength = 4

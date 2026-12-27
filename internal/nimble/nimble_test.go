@@ -16,11 +16,7 @@ import (
 	"github.com/git-pkgs/registries/internal/core"
 )
 
-// newFixtureServer stands in for the catalog and for the git servers of the
-// packages in it. testdata holds the catalog, trimmed to a few real entries,
-// and the ref advertisements of github.com/guzba/mummy and
-// github.com/dom96/jester, recorded from GitHub. The repository URLs of the
-// catalog are pointed at the test server.
+// newFixtureServer stands in for the catalog and for the git servers in it.
 func newFixtureServer(t *testing.T) (*httptest.Server, *atomic.Int32) {
 	t.Helper()
 	var catalogRequests atomic.Int32
@@ -31,7 +27,7 @@ func newFixtureServer(t *testing.T) (*httptest.Server, *atomic.Int32) {
 			catalogRequests.Add(1)
 			data := readFixture(t, "packages.json")
 			_, _ = w.Write([]byte(strings.ReplaceAll(string(data), "https://github.com", server.URL)))
-		case "/guzba/mummy/info/refs", "/dom96/jester/info/refs":
+		case "/guzba/mummy/info/refs", "/dom96/jester/info/refs", "/dup/twotags/info/refs":
 			if r.URL.Query().Get("service") != "git-upload-pack" {
 				w.WriteHeader(http.StatusForbidden)
 				return
@@ -150,6 +146,32 @@ func TestFetchVersions(t *testing.T) {
 			numbers = append(numbers, v.Number)
 		}
 		t.Errorf("mummy versions = %v", numbers)
+	}
+}
+
+func TestFetchVersionsWithSubdirQuery(t *testing.T) {
+	server, _ := newFixtureServer(t)
+	reg := New(server.URL, core.DefaultClient())
+
+	for _, name := range []string{"mummy_query_subdir", "mummy_key_subdir"} {
+		versions, err := reg.FetchVersions(context.Background(), name)
+		if err != nil || len(versions) != 37 {
+			t.Errorf("FetchVersions(%s) = %d versions, %v, want 37", name, len(versions), err)
+		}
+		pkg, err := reg.FetchPackage(context.Background(), name)
+		if err != nil || pkg.Metadata["subdir"] != "examples" || !strings.HasSuffix(pkg.Repository, "/guzba/mummy") {
+			t.Errorf("FetchPackage(%s) = %+v, %v, want subdir examples and no query in the repository", name, pkg, err)
+		}
+	}
+}
+
+func TestFetchVersionsKeepsOneTagPerVersion(t *testing.T) {
+	server, _ := newFixtureServer(t)
+	reg := New(server.URL, core.DefaultClient())
+
+	versions, err := reg.FetchVersions(context.Background(), "twotags")
+	if err != nil || len(versions) != 2 || versions[0].Number != "1.0.0" || versions[1].Number != "0.9.0" {
+		t.Errorf("FetchVersions(twotags) = %+v, %v, want 1.0.0 and 0.9.0 once each", versions, err)
 	}
 }
 

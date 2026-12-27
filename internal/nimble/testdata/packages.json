@@ -76,5 +76,27 @@
     "description": "sha256 hash of batches of 64B blocks in parallel via pure asm lib hashtree",
     "license": "MIT or Apache License 2.0",
     "web": "https://github.com/status-im/sha256_64B"
+  },
+  {
+    "name": "twotags",
+    "url": "https://github.com/dup/twotags",
+    "method": "git",
+    "description": "Tagged both v1.0.0 and 1.0.0",
+    "license": "MIT"
+  },
+  {
+    "name": "mummy_query_subdir",
+    "url": "https://github.com/guzba/mummy?subdir=examples",
+    "method": "git",
+    "description": "A catalog URL with a subdir query",
+    "license": "MIT"
+  },
+  {
+    "name": "mummy_key_subdir",
+    "url": "https://github.com/guzba/mummy",
+    "method": "git",
+    "subdir": "examples",
+    "description": "A catalog entry with a subdir key",
+    "license": "MIT"
   }
 ]
