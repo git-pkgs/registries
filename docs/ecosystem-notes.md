@@ -251,9 +251,11 @@ Description: A system for 'declaratively' creating graphics,
 
 ## Haxelib
 
-**API:** `https://lib.haxe.org/api/3.0/package-info/{name}`
+**API:** Haxe remoting at `https://lib.haxe.org/api/3.0/index.n`. `/api/3.0/package-info/{name}` returns 404. A call is a GET with the header `X-Haxe-Remoting: 1` and the query parameter `__x` set to the call in the Haxe serialization format, for example `ay3:apiy5:infoshay6:openflh` for `api.infos("openfl")`. The reply is `hxr` followed by the serialized result, and an unknown package comes back as an exception, `No such Project : name`.
 
-**Versions:** Array with version objects containing dependencies map.
+**Versions:** `api.infos` returns the metadata, owner, contributors and the version history, oldest first, each with its date and release note.
+
+**Dependencies:** Not part of `api.infos`. They are read from the `dependencies` object of `https://lib.haxe.org/p/{name}/{version}/raw-files/haxelib.json`, where an empty string means any version.
 
 ## Homebrew
 
