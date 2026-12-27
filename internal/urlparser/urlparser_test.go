@@ -109,6 +109,49 @@ func TestParse(t *testing.T) {
 	}
 }
 
+func TestParseNestedRepositoryPaths(t *testing.T) {
+	tests := []struct{ input, want string }{
+		{"https://cs.opensource.google/go/x/text", "https://cs.opensource.google/go/x/text"},
+		{"https://cs.opensource.google/go/x/net", "https://cs.opensource.google/go/x/net"},
+		{"https://cs.opensource.google/go/x/crypto", "https://cs.opensource.google/go/x/crypto"},
+		// SCM URL and connection values from commons-lang3 3.22.0,
+		// commons-compress 1.28.0 and commons-collections4 4.6.0 POMs.
+		{"https://gitbox.apache.org/repos/asf/commons-lang.git", "https://gitbox.apache.org/repos/asf/commons-lang"},
+		{"https://gitbox.apache.org/repos/asf/commons-lang.git/info/refs?service=git-upload-pack", "https://gitbox.apache.org/repos/asf/commons-lang"},
+		{"https://gitbox.apache.org/repos/asf/commons-lang.GIT/info/refs", "https://gitbox.apache.org/repos/asf/commons-lang"},
+		{"https://gitbox.apache.org/repos/asf/example.git.git/info/refs", "https://gitbox.apache.org/repos/asf/example.git"},
+		{"https://gitbox.apache.org/repos/asf/example.git.git", "https://gitbox.apache.org/repos/asf/example.git"},
+		{"scm:git:https://gitbox.apache.org/repos/asf/commons-lang.git", "https://gitbox.apache.org/repos/asf/commons-lang"},
+		{"https://gitbox.apache.org/repos/asf?p=commons-compress.git", "https://gitbox.apache.org/repos/asf/commons-compress"},
+		{"scm:git:https://gitbox.apache.org/repos/asf/commons-compress.git", "https://gitbox.apache.org/repos/asf/commons-compress"},
+		{"https://gitbox.apache.org/repos/asf?p=commons-collections.git", "https://gitbox.apache.org/repos/asf/commons-collections"},
+		{"scm:git:https://gitbox.apache.org/repos/asf/commons-collections.git", "https://gitbox.apache.org/repos/asf/commons-collections"},
+		{"https://gitbox.apache.org/repos/asf/?a=summary&p=commons-compress.git#anchor", "https://gitbox.apache.org/repos/asf/commons-compress"},
+		{"https://gitbox.apache.org/repos/asf?p=commons%2Dcompress.git", "https://gitbox.apache.org/repos/asf/commons-compress"},
+		{"https://gitbox.apache.org/repos/asf?p=felix-dev.git;f=pom", "https://gitbox.apache.org/repos/asf/felix-dev"},
+		{"https://gitbox.apache.org/repos/asf?p=commons-compress.git;a=summary", "https://gitbox.apache.org/repos/asf/commons-compress"},
+		{"https://gitbox.apache.org/repos/asf?p=one.git;p=two.git", "https://gitbox.apache.org/repos/asf"},
+		{"https://gitbox.apache.org/repos/asf?p=one%3Btwo.git", "https://gitbox.apache.org/repos/asf"},
+		{"https://gitbox.apache.org/repos/asf?p=one.git&p=two.git", "https://gitbox.apache.org/repos/asf"},
+		{"https://gitbox.apache.org/repos/asf?p=other%2Frepo.git", "https://gitbox.apache.org/repos/asf"},
+		{"https://gitbox.apache.org/repos/asf?p=", "https://gitbox.apache.org/repos/asf"},
+		{"https://gitbox.apache.org/repos/asf/existing.git?p=another.git", "https://gitbox.apache.org/repos/asf/existing"},
+		{"https://git.example.org/repos/asf?p=commons-compress.git", "https://git.example.org/repos/asf"},
+		{"https://github.com/owner/repo/tree/main/subdir", "https://github.com/owner/repo"},
+		{"https://git.example.org/go/x/text", "https://git.example.org/go/x"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.input, func(t *testing.T) {
+			if got := Parse(tt.input); got != tt.want {
+				t.Errorf("Parse(%q) = %q, want %q", tt.input, got, tt.want)
+			}
+			if got := ParseURL(tt.input).String(); got != tt.want {
+				t.Errorf("ParseURL(%q).String() = %q, want %q", tt.input, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestExtractOwnerRepo(t *testing.T) {
 	tests := []struct {
 		input string
@@ -285,6 +328,26 @@ func TestFirstRepoURL(t *testing.T) {
 			name: "skip invalid",
 			urls: []string{"not a url", "https://github.com/foo/bar"},
 			want: "https://github.com/foo/bar",
+		},
+		{
+			name: "Maven commons-lang3 SCM URL and connection",
+			urls: []string{"https://gitbox.apache.org/repos/asf/commons-lang.git", "scm:git:https://gitbox.apache.org/repos/asf/commons-lang.git"},
+			want: "https://gitbox.apache.org/repos/asf/commons-lang",
+		},
+		{
+			name: "Maven commons-compress gitweb URL before connection",
+			urls: []string{"https://gitbox.apache.org/repos/asf?p=commons-compress.git", "scm:git:https://gitbox.apache.org/repos/asf/commons-compress.git"},
+			want: "https://gitbox.apache.org/repos/asf/commons-compress",
+		},
+		{
+			name: "Maven commons-collections4 gitweb URL before connection",
+			urls: []string{"https://gitbox.apache.org/repos/asf?p=commons-collections.git", "scm:git:https://gitbox.apache.org/repos/asf/commons-collections.git"},
+			want: "https://gitbox.apache.org/repos/asf/commons-collections",
+		},
+		{
+			name: "Maven felix-parent gitweb URL before GitHub connection",
+			urls: []string{"https://gitbox.apache.org/repos/asf?p=felix-dev.git;f=pom", "scm:git:https://github.com/apache/felix-dev.git"},
+			want: "https://gitbox.apache.org/repos/asf/felix-dev",
 		},
 		{
 			name: "all empty",

@@ -11,7 +11,8 @@ import (
 
 // Precompiled regexes - only used where string ops won't work
 var (
-	githubioRe = regexp.MustCompile(`(?i)^([\w.-]+)\.github\.(io|com|org)(?:$|/)`)
+	githubioRe   = regexp.MustCompile(`(?i)^([\w.-]+)\.github\.(io|com|org)(?:$|/)`)
+	gitboxRepoRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
 )
 
 // Known hosts and their canonical domains
@@ -72,9 +73,10 @@ func Clean(rawURL string) string {
 		s = s[:idx]
 	}
 
-	// Remove querystring
-	if idx := strings.Index(s, "?"); idx != -1 {
-		s = s[:idx]
+	// Gitbox gitweb URLs carry the repository name in p, e.g.
+	// /repos/asf?p=commons-compress.git. Preserve it before dropping queries.
+	if base, query, ok := strings.Cut(s, "?"); ok {
+		s = gitboxPath(base, query)
 	}
 
 	// Remove auth (user:pass@ or user@)
@@ -104,6 +106,24 @@ func Clean(rawURL string) string {
 	}
 
 	return s
+}
+
+// gitboxPath converts only the Apache gitweb project-list URL to path form.
+func gitboxPath(base, query string) string {
+	host, path, ok := strings.Cut(removeSchemes(removeAuth(base)), "/")
+	if !ok || !strings.EqualFold(host, "gitbox.apache.org") || strings.TrimSuffix(path, "/") != "repos/asf" {
+		return base
+	}
+	// Gitweb uses semicolons as query parameter separators.
+	values, err := url.ParseQuery(strings.ReplaceAll(query, ";", "&"))
+	if err != nil || len(values["p"]) != 1 {
+		return base
+	}
+	project := values["p"][0]
+	if !gitboxRepoRe.MatchString(project) {
+		return base
+	}
+	return strings.TrimSuffix(base, "/") + "/" + project
 }
 
 // removeChars removes all characters in chars from s
@@ -304,6 +324,24 @@ func ExtractOwnerRepo(rawURL string) string {
 	path := ExtractPath(rawURL)
 	if path == "" {
 		return ""
+	}
+
+	// These hosts use a fixed two-segment prefix before the repository
+	// name, unlike owner/repo forges. Keep the identifying third segment.
+	host := ExtractHost(rawURL)
+	if (strings.EqualFold(host, "cs.opensource.google") && strings.HasPrefix(path, "go/x/")) ||
+		(strings.EqualFold(host, "gitbox.apache.org") && strings.HasPrefix(path, "repos/asf/")) {
+		parts := strings.SplitN(path, "/", 4)
+		if len(parts) >= 3 {
+			// Clean trims .git at the end of the full path. With a
+			// trailing subpath, trim it from the repository segment instead.
+			if len(parts) == 4 {
+				parts[2] = trimGitSuffix(parts[2])
+			}
+			if parts[2] != "" {
+				return strings.Join(parts[:3], "/")
+			}
+		}
 	}
 
 	// Find first and second /
