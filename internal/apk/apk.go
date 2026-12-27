@@ -14,10 +14,12 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/git-pkgs/registries/internal/core"
@@ -31,21 +33,30 @@ const (
 	indexV2 = "APKINDEX.tar.gz"
 	indexV3 = "Packages.adb"
 
-	// maxIndexSize bounds the decompressed index archive. Alpine's
-	// community index is about 10 MB uncompressed.
+	extV3 = ".adb"
+
+	// maxIndexSize bounds the decompressed index. Alpine's community index is
+	// about 10 MB uncompressed.
 	maxIndexSize = 64 << 20
 	maxLineSize  = 1 << 20
 
-	archKey = "arch"
+	archKey  = "arch"
+	archNone = "noarch"
+
+	algorithmSHA1 = "sha1"
+
+	// What a package checksum covers: the control section of a v2 package, or
+	// the metadata of a v2 or v3 one when the index does not say which.
+	coversControl  = "control"
+	coversMetadata = "metadata"
+
+	sha1Size   = 20
+	sha256Size = 32
+	sha512Size = 64
 )
 
-var (
-	// ErrV3IndexUnsupported is returned when a repository publishes a v3
-	// Packages.adb index, which this client does not decode yet.
-	ErrV3IndexUnsupported = errors.New("apk v3 Packages.adb indexes are not supported")
-	// ErrMalformedIndex is returned for indexes that cannot be parsed.
-	ErrMalformedIndex = errors.New("malformed APKINDEX")
-)
+// ErrMalformedIndex is returned for indexes that cannot be parsed.
+var ErrMalformedIndex = errors.New("malformed apk index")
 
 func init() {
 	core.Register(ecosystem, DefaultURL, func(baseURL string, client *core.Client) core.Registry {
@@ -55,8 +66,8 @@ func init() {
 
 // Registry reads one repository architecture directory, such as
 // https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64, or an exact index
-// URL inside one. The release, component and architecture are never inferred
-// from a higher-level mirror URL.
+// URL. An index named *.adb is read as v3. The release, component and
+// architecture are never inferred from a higher-level mirror URL.
 //
 // The index is downloaded once per Registry and kept for its lifetime, so
 // callers looking up many packages should reuse one Registry per repository.
@@ -66,8 +77,8 @@ type Registry struct {
 	client   *core.Client
 	urls     *URLs
 
-	mu  sync.Mutex
-	idx *repoIndex
+	mu  sync.Mutex // held while loading idx
+	idx atomic.Pointer[repoIndex]
 }
 
 type repoIndex struct {
@@ -75,6 +86,8 @@ type repoIndex struct {
 	// providers maps a virtual name from p:, such as so:libz.so.1, to the
 	// package chosen to satisfy it.
 	providers map[string]string
+	// location is set if the index says where its packages are.
+	location *location
 }
 
 func New(baseURL string, client *core.Client) *Registry {
@@ -83,11 +96,10 @@ func New(baseURL string, client *core.Client) *Registry {
 	}
 	baseURL = strings.TrimSuffix(baseURL, "/")
 	r := &Registry{dirURL: baseURL, client: client}
-	if strings.HasSuffix(baseURL, "/"+indexV2) || strings.HasSuffix(baseURL, "/"+indexV3) {
-		r.indexURL = baseURL
-		r.dirURL = baseURL[:strings.LastIndex(baseURL, "/")]
+	if i := strings.LastIndex(baseURL, "/"); i >= 0 && (baseURL[i+1:] == indexV2 || strings.HasSuffix(baseURL, extV3)) {
+		r.indexURL, r.dirURL = baseURL, baseURL[:i]
 	}
-	r.urls = &URLs{dirURL: r.dirURL}
+	r.urls = &URLs{registry: r}
 	return r
 }
 
@@ -110,7 +122,8 @@ type record struct {
 	maintainer       string
 	origin           string
 	commit           string
-	checksum         string
+	checksum         string // as a v2 index writes it, if it can
+	sum              checksum
 	buildTime        time.Time
 	size             int64
 	installedSize    int64
@@ -119,6 +132,7 @@ type record struct {
 	provides         []string
 	replaces         []string
 	installIf        []string
+	recommends       []string
 }
 
 // splitName strips a PURL vendor namespace: "alpine/curl" looks up "curl".
@@ -132,17 +146,31 @@ func splitName(name string) (namespace, pkg string) {
 func (r *Registry) index(ctx context.Context) (*repoIndex, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.idx != nil {
-		return r.idx, nil
+	if idx := r.idx.Load(); idx != nil {
+		return idx, nil
 	}
 
-	body, err := r.fetchIndex(ctx)
+	body, v3, err := r.fetchIndex(ctx)
 	if err != nil {
 		return nil, err
 	}
-	records, err := parseIndexArchive(body)
+	var records []record
+	var spec string
+	if v3 {
+		records, spec, err = parseIndexV3(body)
+	} else {
+		records, err = parseIndexArchive(body)
+	}
 	if err != nil {
 		return nil, err
+	}
+	idx := &repoIndex{}
+	if spec != "" {
+		loc, err := newLocation(spec, r.dirURL, r.indexURL != "", records)
+		if err != nil {
+			return nil, err
+		}
+		idx.location = &loc
 	}
 
 	packages := make(map[string][]record)
@@ -154,8 +182,9 @@ func (r *Registry) index(ctx context.Context) (*repoIndex, error) {
 			return vers.CompareWithScheme(recs[i].version, recs[j].version, ecosystem) > 0
 		})
 	}
-	r.idx = &repoIndex{packages: packages, providers: buildProviders(records)}
-	return r.idx, nil
+	idx.packages, idx.providers = packages, buildProviders(records)
+	r.idx.Store(idx)
+	return idx, nil
 }
 
 // buildProviders picks one package per virtual name: the highest k: provider
@@ -183,30 +212,40 @@ func buildProviders(records []record) map[string]string {
 	return providers
 }
 
-// fetchIndex downloads APKINDEX.tar.gz. For a directory it asks for
-// Packages.adb first, as apk-tools does, and falls back only when that is
-// not found.
-func (r *Registry) fetchIndex(ctx context.Context) ([]byte, error) {
-	if strings.HasSuffix(r.indexURL, "/"+indexV3) {
-		return nil, fmt.Errorf("%w: %s", ErrV3IndexUnsupported, r.indexURL)
-	}
+// fetchIndex downloads the index and reports whether it is v3. For a directory
+// it asks for Packages.adb first, as apk-tools does, and falls back to
+// APKINDEX.tar.gz only when that is not found.
+func (r *Registry) fetchIndex(ctx context.Context) (body []byte, v3 bool, err error) {
 	if r.indexURL != "" {
-		return r.client.GetBody(ctx, r.indexURL)
+		body, err = r.client.GetBody(ctx, r.indexURL)
+		return body, strings.HasSuffix(r.indexURL, extV3), err
 	}
 
 	v3URL := r.dirURL + "/" + indexV3
 	status, err := r.client.Head(ctx, v3URL)
-	switch {
-	case err != nil:
-		return nil, err
-	case status >= 200 && status < 300:
-		return nil, fmt.Errorf("%w: %s", ErrV3IndexUnsupported, v3URL)
-	case status >= http.StatusInternalServerError:
-		return nil, &core.HTTPError{StatusCode: status, URL: v3URL}
+	if err != nil {
+		return nil, false, err
 	}
-	// Any 4xx falls back: 403 is how S3-backed repositories answer for a
+	if status == http.StatusMethodNotAllowed {
+		// The server refuses HEAD, which says nothing about the index.
+		body, err = r.client.GetBody(ctx, v3URL)
+		var httpErr *core.HTTPError
+		if !errors.As(err, &httpErr) {
+			return body, true, err
+		}
+		status = httpErr.StatusCode
+	}
+	switch {
+	case status >= 200 && status < 300:
+		body, err = r.client.GetBody(ctx, v3URL)
+		return body, true, err
+	case status >= http.StatusInternalServerError, status == http.StatusUnauthorized, status == http.StatusTooManyRequests:
+		return nil, false, &core.HTTPError{StatusCode: status, URL: v3URL}
+	}
+	// Any other 4xx falls back: 403 is how S3-backed repositories answer for a
 	// missing key, and the probe only asks whether a v3 index is served.
-	return r.client.GetBody(ctx, r.dirURL+"/"+indexV2)
+	body, err = r.client.GetBody(ctx, r.dirURL+"/"+indexV2)
+	return body, false, err
 }
 
 // parseIndexArchive reads the APKINDEX member of an APKINDEX.tar.gz. The file
@@ -322,6 +361,7 @@ func (rec *record) set(key byte, value string) error {
 		rec.commit = value
 	case 'C':
 		rec.checksum = value
+		rec.sum, _ = decodeChecksum(value)
 	case 'S':
 		rec.size, err = strconv.ParseInt(value, 10, 64)
 	case 'I':
@@ -345,12 +385,13 @@ func (rec *record) set(key byte, value string) error {
 	return err
 }
 
-// checksum is a decoded APKINDEX C: field. Q1 is the SHA-1 of the package's
-// control section (its second gzip stream), not of the whole .apk file, so it
-// is not usable as a download integrity value.
+// checksum is a decoded package hash. In an APKINDEX C: field, Q1 is the SHA-1
+// of the package's control section (its second gzip stream), not of the whole
+// .apk file, so it is not usable as a download integrity value.
 type checksum struct {
 	Algorithm string
 	Hex       string
+	Covers    string
 }
 
 // decodeChecksum decodes a C: value: "Q1" followed by base64 SHA-1, or a
@@ -358,10 +399,10 @@ type checksum struct {
 func decodeChecksum(value string) (checksum, bool) {
 	if b64, ok := strings.CutPrefix(value, "Q1"); ok {
 		raw, err := base64.StdEncoding.DecodeString(b64)
-		if err != nil || len(raw) != 20 {
+		if err != nil || len(raw) != sha1Size {
 			return checksum{}, false
 		}
-		return checksum{Algorithm: "sha1", Hex: hex.EncodeToString(raw)}, true
+		return checksum{Algorithm: algorithmSHA1, Hex: hex.EncodeToString(raw), Covers: coversControl}, true
 	}
 	if raw, err := hex.DecodeString(value); err == nil && len(raw) == 16 {
 		return checksum{Algorithm: "md5", Hex: value}, true
@@ -420,14 +461,15 @@ func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Versi
 	if err != nil {
 		return nil, err
 	}
+	idx := r.idx.Load()
 	versions := make([]core.Version, 0, len(recs))
 	for _, rec := range recs {
-		versions = append(versions, r.version(rec))
+		versions = append(versions, r.version(idx, rec))
 	}
 	return versions, nil
 }
 
-func (r *Registry) version(rec record) core.Version {
+func (r *Registry) version(idx *repoIndex, rec record) core.Version {
 	metadata := map[string]any{
 		archKey:          rec.arch,
 		"description":    rec.description,
@@ -447,13 +489,16 @@ func (r *Registry) version(rec record) core.Version {
 	}
 	if rec.checksum != "" {
 		metadata["checksum"] = rec.checksum
-		if sum, ok := decodeChecksum(rec.checksum); ok {
-			metadata["checksum_algorithm"] = sum.Algorithm
-			metadata["checksum_hex"] = sum.Hex
-			if sum.Algorithm == "sha1" {
-				metadata["checksum_covers"] = "control"
-			}
+	}
+	if rec.sum.Algorithm != "" {
+		metadata["checksum_algorithm"] = rec.sum.Algorithm
+		metadata["checksum_hex"] = rec.sum.Hex
+		if rec.sum.Covers != "" {
+			metadata["checksum_covers"] = rec.sum.Covers
 		}
+	}
+	if len(rec.recommends) > 0 {
+		metadata["recommends"] = rec.recommends
 	}
 
 	v := core.Version{
@@ -462,24 +507,28 @@ func (r *Registry) version(rec record) core.Version {
 		Licenses:    rec.license,
 		Metadata:    metadata,
 	}
-	if filename, ok := packageFilename(rec.name, rec.version); ok {
+	if packageURL, ok := idx.packageURL(r.dirURL, rec); ok {
 		v.Artifacts = []core.Artifact{{
-			URL:      r.dirURL + "/" + filename,
-			Filename: filename,
+			URL:      packageURL,
+			Filename: packageURL[strings.LastIndex(packageURL, "/")+1:],
 			Size:     rec.size,
-			Metadata: map[string]any{archKey: rec.arch},
 		}}
+		// A noarch package suits any arch qualifier. A v2 index lists it with
+		// the repository's architecture, a v3 one as noarch.
+		if rec.arch != archNone {
+			v.Artifacts[0].Metadata = map[string]any{archKey: rec.arch}
+		}
 	}
 	return v
 }
 
-// packageFilename refuses names and versions that would make the file URL
-// point anywhere other than a file in the index's directory.
-func packageFilename(name, version string) (string, bool) {
-	if name == "" || version == "" || strings.ContainsAny(name+version, `/\?#%`) {
-		return "", false
+// packageURL returns false for values that would make the URL point anywhere
+// other than where the index keeps its packages, by default its own directory.
+func (idx *repoIndex) packageURL(dirURL string, rec record) (string, bool) {
+	if idx != nil && idx.location != nil {
+		return idx.location.url(rec)
 	}
-	return name + "-" + version + ".apk", true
+	return location{base: dirURL, spec: defaultSpec}.url(rec)
 }
 
 func (r *Registry) FetchDependencies(ctx context.Context, name, version string) ([]core.Dependency, error) {
@@ -489,7 +538,7 @@ func (r *Registry) FetchDependencies(ctx context.Context, name, version string) 
 	}
 	for _, rec := range recs {
 		if rec.version == version {
-			return r.idx.dependencies(rec), nil
+			return r.idx.Load().dependencies(rec), nil
 		}
 	}
 	return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name, Version: version}
@@ -547,22 +596,37 @@ func (r *Registry) FetchMaintainers(ctx context.Context, name string) ([]core.Ma
 }
 
 type URLs struct {
-	dirURL string
+	registry *Registry
 }
 
 func (u *URLs) Registry(name, version string) string {
 	return ""
 }
 
-// Download returns the package file beside the index. The name may carry a
-// PURL vendor namespace.
+// Download returns the package's URL without fetching the index. The name may
+// carry a PURL vendor namespace.
+//
+// Packages are beside the index unless a v3 index says otherwise. Once such an
+// index is loaded, Download follows it and returns "" for a package it does not
+// list. It also returns "" if packages are at an absolute URL chosen by the index
+// or if an exact *.adb URL is not loaded yet. The artifacts of FetchVersions
+// have the URL then, which fetch.Resolver checks before using.
 func (u *URLs) Download(name, version string) string {
 	_, pkg := splitName(name)
-	filename, ok := packageFilename(pkg, version)
-	if !ok {
+	rec := record{name: pkg, version: version}
+	idx := u.registry.idx.Load()
+	switch {
+	case idx == nil && strings.HasSuffix(u.registry.indexURL, extV3):
 		return ""
+	case idx != nil && idx.location != nil:
+		i := slices.IndexFunc(idx.packages[pkg], func(r record) bool { return r.version == version })
+		if i < 0 || idx.location.base == "" {
+			return ""
+		}
+		rec = idx.packages[pkg][i]
 	}
-	return u.dirURL + "/" + filename
+	packageURL, _ := idx.packageURL(u.registry.dirURL, rec)
+	return packageURL
 }
 
 func (u *URLs) Documentation(name, version string) string {
@@ -579,8 +643,14 @@ func (u *URLs) PURL(name, version string) string {
 	if version != "" {
 		p += "@" + version
 	}
-	if u.dirURL != "" {
-		p += "?repository_url=" + url.QueryEscape(u.dirURL)
+	repository := u.registry.dirURL
+	if index := u.registry.indexURL; strings.HasSuffix(index, extV3) {
+		// The directory might not lead to this index, or might give its
+		// pkgname-spec another base.
+		repository = index
+	}
+	if repository != "" {
+		p += "?repository_url=" + url.QueryEscape(repository)
 	}
 	return p
 }

@@ -310,29 +310,6 @@ func TestExactIndexURL(t *testing.T) {
 	}
 }
 
-func TestV3Index(t *testing.T) {
-	var probes []string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/"+indexV3) {
-			probes = append(probes, r.Method)
-			_, _ = w.Write([]byte("ADB.indx"))
-			return
-		}
-		_, _ = w.Write(buildIndex(t, "P:curl\nV:8.22.0-r0\n"))
-	}))
-	defer server.Close()
-
-	for _, base := range []string{server.URL + "/x86_64", server.URL + "/x86_64/Packages.adb"} {
-		_, err := New(base, core.DefaultClient()).FetchVersions(context.Background(), "curl")
-		if !errors.Is(err, ErrV3IndexUnsupported) {
-			t.Errorf("%s: err = %v, want ErrV3IndexUnsupported", base, err)
-		}
-	}
-	if strings.Join(probes, " ") != http.MethodHead {
-		t.Errorf("Packages.adb requests = %v, want one HEAD", probes)
-	}
-}
-
 func TestProbeStatusHandling(t *testing.T) {
 	tests := []struct {
 		status   int
@@ -341,6 +318,8 @@ func TestProbeStatusHandling(t *testing.T) {
 		{http.StatusForbidden, true},
 		{http.StatusGone, true},
 		{http.StatusMethodNotAllowed, true},
+		{http.StatusUnauthorized, false},
+		{http.StatusTooManyRequests, false},
 		{http.StatusInternalServerError, false},
 	}
 	for _, tt := range tests {
