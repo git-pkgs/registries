@@ -114,7 +114,8 @@ func gitboxPath(base, query string) string {
 	if !ok || !strings.EqualFold(host, "gitbox.apache.org") || strings.TrimSuffix(path, "/") != "repos/asf" {
 		return base
 	}
-	values, err := url.ParseQuery(query)
+	// Gitweb uses semicolons as query parameter separators.
+	values, err := url.ParseQuery(strings.ReplaceAll(query, ";", "&"))
 	if err != nil || len(values["p"]) != 1 {
 		return base
 	}

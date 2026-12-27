@@ -124,6 +124,10 @@ func TestParseNestedRepositoryPaths(t *testing.T) {
 		{"scm:git:https://gitbox.apache.org/repos/asf/commons-collections.git", "https://gitbox.apache.org/repos/asf/commons-collections"},
 		{"https://gitbox.apache.org/repos/asf/?a=summary&p=commons-compress.git#anchor", "https://gitbox.apache.org/repos/asf/commons-compress"},
 		{"https://gitbox.apache.org/repos/asf?p=commons%2Dcompress.git", "https://gitbox.apache.org/repos/asf/commons-compress"},
+		{"https://gitbox.apache.org/repos/asf?p=felix-dev.git;f=pom", "https://gitbox.apache.org/repos/asf/felix-dev"},
+		{"https://gitbox.apache.org/repos/asf?p=commons-compress.git;a=summary", "https://gitbox.apache.org/repos/asf/commons-compress"},
+		{"https://gitbox.apache.org/repos/asf?p=one.git;p=two.git", "https://gitbox.apache.org/repos/asf"},
+		{"https://gitbox.apache.org/repos/asf?p=one%3Btwo.git", "https://gitbox.apache.org/repos/asf"},
 		{"https://gitbox.apache.org/repos/asf?p=one.git&p=two.git", "https://gitbox.apache.org/repos/asf"},
 		{"https://gitbox.apache.org/repos/asf?p=other%2Frepo.git", "https://gitbox.apache.org/repos/asf"},
 		{"https://gitbox.apache.org/repos/asf?p=", "https://gitbox.apache.org/repos/asf"},
@@ -335,6 +339,11 @@ func TestFirstRepoURL(t *testing.T) {
 			name: "Maven commons-collections4 gitweb URL before connection",
 			urls: []string{"https://gitbox.apache.org/repos/asf?p=commons-collections.git", "scm:git:https://gitbox.apache.org/repos/asf/commons-collections.git"},
 			want: "https://gitbox.apache.org/repos/asf/commons-collections",
+		},
+		{
+			name: "Maven felix-parent gitweb URL before GitHub connection",
+			urls: []string{"https://gitbox.apache.org/repos/asf?p=felix-dev.git;f=pom", "scm:git:https://github.com/apache/felix-dev.git"},
+			want: "https://gitbox.apache.org/repos/asf/felix-dev",
 		},
 		{
 			name: "all empty",
