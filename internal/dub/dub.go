@@ -76,7 +76,6 @@ type versionInfo struct {
 	Dependencies map[string]interface{} `json:"dependencies"`
 }
 
-// forgeHosts maps the repository kinds of the registry to their host.
 var forgeHosts = map[string]string{
 	"github":    "github.com",
 	"gitlab":    "gitlab.com",
@@ -84,8 +83,6 @@ var forgeHosts = map[string]string{
 	"forgejo":   "codeberg.org",
 }
 
-// url returns the web address of the repository, or nothing for a kind that is
-// not known.
 func (r repository) url() string {
 	host, ok := forgeHosts[r.Kind]
 	if !ok || r.Owner == "" || r.Project == "" {
@@ -94,7 +91,6 @@ func (r repository) url() string {
 	return "https://" + host + "/" + r.Owner + "/" + r.Project
 }
 
-// fetchInfo downloads the package with all of its versions.
 func (r *Registry) fetchInfo(ctx context.Context, name, version string) (*infoResponse, error) {
 	url := fmt.Sprintf("%s/api/packages/%s/info", r.baseURL, name)
 
@@ -154,7 +150,6 @@ func (r *Registry) FetchPackage(ctx context.Context, name string) (*core.Package
 		pkg.LatestVersion = latest.Version
 	}
 
-	// The repository of the registry, or else a repository homepage
 	pkg.Repository = resp.Repository.url()
 	if pkg.Repository == "" {
 		pkg.Repository = urlparser.CanonicalURL(pkg.Homepage)
