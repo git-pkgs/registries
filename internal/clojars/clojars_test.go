@@ -14,19 +14,15 @@ import (
 	"github.com/git-pkgs/registries/internal/core"
 )
 
-// newFixtureServer stands in for clojars.org and repo.clojars.org, which it
-// serves from one address as a mirror would. The files in testdata were
-// recorded from them: the API responses for cheshire/cheshire and hiccup and
-// the POMs of cheshire 6.2.1 and 5.13.0 and hiccup 2.0.0. Like Clojars it
-// answers 404 on /api/artifacts/{group}/{artifact}/versions/{version}.
+// newFixtureServer stands in for clojars.org and, under /repo, repo.clojars.org.
 func newFixtureServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	files := map[string]string{
-		"/api/artifacts/cheshire/cheshire":              "artifact.cheshire.json",
-		"/api/artifacts/hiccup/hiccup":                  "artifact.hiccup.json",
-		"/cheshire/cheshire/6.2.1/cheshire-6.2.1.pom":   "cheshire-6.2.1.pom",
-		"/cheshire/cheshire/5.13.0/cheshire-5.13.0.pom": "cheshire-5.13.0.pom",
-		"/hiccup/hiccup/2.0.0/hiccup-2.0.0.pom":         "hiccup-2.0.0.pom",
+		"/api/artifacts/cheshire/cheshire":                   "artifact.cheshire.json",
+		"/api/artifacts/hiccup/hiccup":                       "artifact.hiccup.json",
+		"/repo/cheshire/cheshire/6.2.1/cheshire-6.2.1.pom":   "cheshire-6.2.1.pom",
+		"/repo/cheshire/cheshire/5.13.0/cheshire-5.13.0.pom": "cheshire-5.13.0.pom",
+		"/repo/hiccup/hiccup/2.0.0/hiccup-2.0.0.pom":         "hiccup-2.0.0.pom",
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		file, ok := files[r.URL.Path]
@@ -95,6 +91,10 @@ func TestRepositoryOfScm(t *testing.T) {
 	}{
 		{scmInfo{URL: "https://github.com/a/b"}, "https://github.com/a/b"},
 		{scmInfo{URL: "https://github.com/a/b.git"}, "https://github.com/a/b"},
+		{scmInfo{URL: "git@github.com:a/b.git"}, "https://github.com/a/b"},
+		{scmInfo{URL: "http://github.com/a/b/tree/master/sub"}, "https://github.com/a/b"},
+		{scmInfo{URL: "https://example.com/FIXME", Connection: "scm:git:git://github.com/a/b.git"}, "https://github.com/a/b"},
+		{scmInfo{URL: "https://example.com/FIXME"}, ""},
 		{scmInfo{URL: "https://github.com/a/b", Connection: "scm:git:git://github.com/x/y.git"}, "https://github.com/a/b"},
 		{scmInfo{Connection: "scm:git:git://github.com/a/b.git"}, "https://github.com/a/b"},
 		{scmInfo{Connection: "git://github.com/a/b.git"}, ""},
@@ -223,22 +223,39 @@ func TestFetchDependenciesNotFound(t *testing.T) {
 }
 
 func TestFetchDependenciesReadsOptionalAndOnlyProjectDependencies(t *testing.T) {
-	pom := `<?xml version="1.0"?>
+	files := map[string]string{
+		"/repo/p/q/1/q-1.pom": `<?xml version="1.0"?>
 <project xmlns="https://maven.apache.org/POM/4.0.0">
+  <parent><groupId>p</groupId><artifactId>parent</artifactId><version>1</version></parent>
+  <artifactId>q</artifactId>
+  <properties><same.version>3.1</same.version></properties>
   <dependencyManagement><dependencies>
     <dependency><groupId>managed</groupId><artifactId>managed</artifactId><version>9</version></dependency>
   </dependencies></dependencyManagement>
   <dependencies>
-    <dependency><groupId> g </groupId><artifactId>a</artifactId><version> 1.0 </version><optional>true</optional></dependency>
+    <dependency><groupId>g</groupId><artifactId>a</artifactId><version>1.0</version><optional>true</optional></dependency>
     <dependency><groupId>same</groupId><artifactId>same</artifactId><version>${same.version}</version><scope>provided</scope><optional>false</optional></dependency>
     <dependency><groupId>x</groupId><artifactId>y</artifactId></dependency>
   </dependencies>
   <build><plugins><plugin><dependencies>
     <dependency><groupId>plugin</groupId><artifactId>plugin</artifactId><version>1</version></dependency>
   </dependencies></plugin></plugins></build>
-</project>`
+</project>`,
+		"/repo/p/parent/1/parent-1.pom": `<?xml version="1.0"?>
+<project xmlns="https://maven.apache.org/POM/4.0.0">
+  <groupId>p</groupId><artifactId>parent</artifactId><version>1</version>
+  <dependencyManagement><dependencies>
+    <dependency><groupId>x</groupId><artifactId>y</artifactId><version>7.0</version></dependency>
+  </dependencies></dependencyManagement>
+</project>`,
+	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(pom))
+		body, ok := files[r.URL.Path]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write([]byte(body))
 	}))
 	defer server.Close()
 
@@ -250,7 +267,7 @@ func TestFetchDependenciesReadsOptionalAndOnlyProjectDependencies(t *testing.T) 
 	for _, d := range deps {
 		got = append(got, strings.Join([]string{d.Name, d.Requirements, string(d.Scope), map[bool]string{true: "optional", false: "required"}[d.Optional]}, "|"))
 	}
-	want := []string{"g/a|1.0|runtime|optional", "same|${same.version}|build|required", "x/y||runtime|required"}
+	want := []string{"g/a|1.0|runtime|optional", "same|3.1|build|required", "x/y|7.0|runtime|required"}
 	if !slices.Equal(got, want) {
 		t.Errorf("dependencies = %q, want %q", got, want)
 	}
@@ -269,17 +286,12 @@ func TestFetchDependenciesRejectsAnUnreadablePOM(t *testing.T) {
 	}
 }
 
-func TestPOMURL(t *testing.T) {
-	reg := New("", nil)
-	if got := reg.pomURL("org.clojure", "core.async", "1.6.681"); got != "https://repo.clojars.org/org/clojure/core.async/1.6.681/core.async-1.6.681.pom" {
-		t.Errorf("pomURL = %s", got)
+func TestRepoURL(t *testing.T) {
+	if got := New("", nil).repoURL; got != "https://repo.clojars.org" {
+		t.Errorf("repoURL = %s", got)
 	}
-	mirror := New("https://mirror.example.com/", nil)
-	if got := mirror.pomURL("ring", "ring", "1.0"); got != "https://mirror.example.com/ring/ring/1.0/ring-1.0.pom" {
-		t.Errorf("pomURL on a mirror = %s", got)
-	}
-	if got := reg.pomURL("g", "a b", "1/2"); strings.Contains(got, "a b") || strings.Contains(got, "1/2") {
-		t.Errorf("pomURL does not escape its parts: %s", got)
+	if got := New("https://mirror.example.com/", nil).repoURL; got != "https://mirror.example.com/repo" {
+		t.Errorf("repoURL on a mirror = %s", got)
 	}
 }
 

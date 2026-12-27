@@ -3,18 +3,18 @@ package clojars
 
 import (
 	"context"
-	"encoding/xml"
+	"errors"
 	"fmt"
 	neturl "net/url"
 	"strings"
 
+	"github.com/git-pkgs/pom"
 	"github.com/git-pkgs/registries/internal/core"
 	"github.com/git-pkgs/registries/internal/urlparser"
 )
 
 const (
-	DefaultURL = "https://clojars.org"
-	// DefaultRepoURL is where the files of the releases are, such as the POM.
+	DefaultURL     = "https://clojars.org"
 	DefaultRepoURL = "https://repo.clojars.org"
 	ecosystem      = "clojars"
 )
@@ -29,10 +29,11 @@ type Registry struct {
 	baseURL string
 	// repoURL is the repository with the files of the releases. For the real
 	// registry that is another host. A registry at any other address, such as
-	// a mirror, is taken to serve both.
-	repoURL string
-	client  *core.Client
-	urls    *URLs
+	// a mirror, is taken to serve them under /repo, as clojars.org does.
+	repoURL  string
+	client   *core.Client
+	urls     *URLs
+	resolver *pom.Resolver
 }
 
 func New(baseURL string, client *core.Client) *Registry {
@@ -43,12 +44,28 @@ func New(baseURL string, client *core.Client) *Registry {
 		baseURL: strings.TrimSuffix(baseURL, "/"),
 		client:  client,
 	}
-	r.repoURL = r.baseURL
+	r.repoURL = r.baseURL + "/repo"
 	if r.baseURL == DefaultURL {
 		r.repoURL = DefaultRepoURL
 	}
 	r.urls = &URLs{baseURL: r.baseURL}
+	r.resolver = pom.NewResolver(pom.NewCachingFetcher(&clientFetcher{client: client, repoURL: r.repoURL}))
 	return r
+}
+
+// clientFetcher adapts core.Client to pom.Fetcher so the resolver's requests
+// share the rate limiting, retries and circuit breaker of the other calls.
+type clientFetcher struct {
+	client  *core.Client
+	repoURL string
+}
+
+func (f *clientFetcher) Fetch(ctx context.Context, gav pom.GAV) (*pom.POM, error) {
+	body, err := f.client.GetBody(ctx, pom.POMURL(f.repoURL, gav))
+	if err != nil {
+		return nil, err
+	}
+	return pom.ParsePOM(body)
 }
 
 func (r *Registry) Ecosystem() string {
@@ -59,8 +76,6 @@ func (r *Registry) URLs() core.URLBuilder { //nolint:ireturn
 	return r.urls
 }
 
-// artifactResponse is /api/artifacts/{group}/{artifact}. It describes the
-// artifact as of its latest version, and lists the versions.
 type artifactResponse struct {
 	GroupName      string        `json:"group_name"`
 	JarName        string        `json:"jar_name"`
@@ -88,21 +103,6 @@ type scmInfo struct {
 	Connection string `json:"connection"`
 }
 
-// pomProject is the part of a POM that holds the dependencies of a release.
-type pomProject struct {
-	Dependencies struct {
-		Dependency []pomDependency `xml:"dependency"`
-	} `xml:"dependencies"`
-}
-
-type pomDependency struct {
-	GroupID    string `xml:"groupId"`
-	ArtifactID string `xml:"artifactId"`
-	Version    string `xml:"version"`
-	Scope      string `xml:"scope"`
-	Optional   string `xml:"optional"`
-}
-
 // ParseCoordinates parses a Clojars coordinate string (group/artifact or just artifact)
 // If no group is specified, the artifact name is used as both group and artifact
 func ParseCoordinates(name string) (group, artifact string) {
@@ -120,7 +120,6 @@ func formatName(group, artifact string) string {
 	return fmt.Sprintf("%s/%s", group, artifact)
 }
 
-// fetchArtifact downloads the description of an artifact.
 func (r *Registry) fetchArtifact(ctx context.Context, name string) (*artifactResponse, error) {
 	group, artifact := ParseCoordinates(name)
 	endpoint := fmt.Sprintf("%s/api/artifacts/%s/%s", r.baseURL, neturl.PathEscape(group), neturl.PathEscape(artifact))
@@ -135,11 +134,9 @@ func (r *Registry) fetchArtifact(ctx context.Context, name string) (*artifactRes
 	return &resp, nil
 }
 
-// repository returns the address of the source repository, from the scm
-// information of the artifact.
 func (s scmInfo) repository() string {
-	if s.URL != "" {
-		return strings.TrimSuffix(s.URL, ".git")
+	if repo := urlparser.Parse(s.URL); repo != "" {
+		return repo
 	}
 	// scm:git:git://github.com/owner/name.git
 	if parts := strings.SplitN(s.Connection, ":", 3); len(parts) == 3 && parts[0] == "scm" {
@@ -200,42 +197,27 @@ func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Versi
 	return versions, nil
 }
 
-// pomURL is the address of the POM of a release in the repository.
-func (r *Registry) pomURL(group, artifact, version string) string {
-	segments := []string{r.repoURL}
-	for _, part := range strings.Split(group, ".") {
-		segments = append(segments, neturl.PathEscape(part))
-	}
-	artifact, version = neturl.PathEscape(artifact), neturl.PathEscape(version)
-	segments = append(segments, artifact, version, artifact+"-"+version+".pom")
-	return strings.Join(segments, "/")
-}
-
 // FetchDependencies reads the POM of the release, so that every version gets
 // its own dependencies. The artifact response only has those of the latest.
 func (r *Registry) FetchDependencies(ctx context.Context, name, version string) ([]core.Dependency, error) {
 	group, artifact := ParseCoordinates(name)
 
-	body, err := r.client.GetBody(ctx, r.pomURL(group, artifact, version))
+	ep, err := r.resolver.Resolve(ctx, pom.GAV{GroupID: group, ArtifactID: artifact, Version: version}, pom.Options{})
 	if err != nil {
-		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
+		var httpErr *core.HTTPError
+		if errors.As(err, &httpErr) && httpErr.IsNotFound() {
 			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name, Version: version}
 		}
-		return nil, err
-	}
-
-	var pom pomProject
-	if err := xml.Unmarshal(body, &pom); err != nil {
 		return nil, fmt.Errorf("reading the POM of %s %s: %w", name, version, err)
 	}
 
-	deps := make([]core.Dependency, len(pom.Dependencies.Dependency))
-	for i, d := range pom.Dependencies.Dependency {
+	deps := make([]core.Dependency, len(ep.Dependencies))
+	for i, d := range ep.Dependencies {
 		deps[i] = core.Dependency{
-			Name:         formatName(strings.TrimSpace(d.GroupID), strings.TrimSpace(d.ArtifactID)),
-			Requirements: strings.TrimSpace(d.Version),
-			Scope:        mapScope(strings.TrimSpace(d.Scope)),
-			Optional:     strings.EqualFold(strings.TrimSpace(d.Optional), "true"),
+			Name:         formatName(d.GroupID, d.ArtifactID),
+			Requirements: d.Version,
+			Scope:        mapScope(d.Scope),
+			Optional:     d.Optional,
 		}
 	}
 

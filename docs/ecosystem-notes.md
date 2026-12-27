@@ -203,7 +203,7 @@ Description: A system for 'declaratively' creating graphics,
 
 **No endpoint for a single version:** `/api/artifacts/{group}/{name}/versions/{version}` is a 404, so there is no date or license for a version.
 
-**Dependencies:** Read from the POM of the release at `https://repo.clojars.org/{group as path}/{name}/{version}/{name}-{version}.pom`, so that every version has its own. Versions given as properties such as `${x.version}` are left as written.
+**Dependencies:** Read from the POM of the release at `https://repo.clojars.org/{group as path}/{name}/{version}/{name}-{version}.pom`, so that every version has its own.
 
 ## CPAN
 
