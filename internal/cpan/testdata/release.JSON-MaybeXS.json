@@ -1,0 +1,94 @@
+{
+ "abstract": "Use Cpanel::JSON::XS with a fallback to JSON::XS and JSON::PP",
+ "archive": "JSON-MaybeXS-1.004008.tar.gz",
+ "author": "ETHER",
+ "authorized": true,
+ "changes_file": "Changes",
+ "checksum_md5": "63cf8b82a0dadda0dc445f9c70141383",
+ "checksum_sha256": "cd3937afa78831f80a2ad5abab6c51b9e82fca4c31e5856ea208d598db5dc867",
+ "date": "2024-08-10T20:23:23",
+ "dependency": [
+  {
+   "module": "Scalar::Util",
+   "phase": "runtime",
+   "relationship": "requires",
+   "version": "0"
+  },
+  {
+   "module": "JSON::PP",
+   "phase": "runtime",
+   "relationship": "requires",
+   "version": "2.27300"
+  },
+  {
+   "module": "Carp",
+   "phase": "runtime",
+   "relationship": "requires",
+   "version": "0"
+  },
+  {
+   "module": "perl",
+   "phase": "runtime",
+   "relationship": "requires",
+   "version": "5.006"
+  },
+  {
+   "module": "Cpanel::JSON::XS",
+   "phase": "runtime",
+   "relationship": "recommends",
+   "version": "2.3310"
+  },
+  {
+   "module": "Test::More",
+   "phase": "test",
+   "relationship": "requires",
+   "version": "0.88"
+  },
+  {
+   "module": "Test::Needs",
+   "phase": "test",
+   "relationship": "requires",
+   "version": "0.002006"
+  },
+  {
+   "module": "ExtUtils::MakeMaker",
+   "phase": "configure",
+   "relationship": "requires",
+   "version": "0"
+  }
+ ],
+ "deprecated": false,
+ "distribution": "JSON-MaybeXS",
+ "download_url": "https://cpan.metacpan.org/authors/id/E/ET/ETHER/JSON-MaybeXS-1.004008.tar.gz",
+ "first": false,
+ "id": "cdOojILP_jmIBnF_youWO79Nhuw",
+ "license": [
+  "perl_5"
+ ],
+ "main_module": "JSON::MaybeXS",
+ "maturity": "released",
+ "name": "JSON-MaybeXS-1.004008",
+ "resources": {
+  "bugtracker": {
+   "mailto": "bug-JSON-MaybeXS@rt.cpan.org",
+   "web": "https://rt.cpan.org/Public/Dist/Display.html?Name=JSON-MaybeXS"
+  },
+  "license": [
+   "http://dev.perl.org/licenses/"
+  ],
+  "repository": {
+   "type": "git",
+   "url": "https://github.com/p5sagit/JSON-MaybeXS.git",
+   "web": "https://github.com/p5sagit/JSON-MaybeXS"
+  }
+ },
+ "status": "latest",
+ "tests": {
+  "fail": 1,
+  "na": "0",
+  "pass": "3728",
+  "unknown": "2"
+ },
+ "version": "1.004008",
+ "version_numified": 1.004008
+}

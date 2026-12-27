@@ -3,7 +3,9 @@ package cpan
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	neturl "net/url"
 	"strings"
 	"time"
 
@@ -48,13 +50,15 @@ func (r *Registry) URLs() core.URLBuilder { //nolint:ireturn
 	return r.urls
 }
 
+// distributionResponse is a release as MetaCPAN describes it; the module endpoint names a file of it instead.
 type distributionResponse struct {
-	Name      string   `json:"name"`
-	Abstract  string   `json:"abstract"`
-	Version   string   `json:"version"`
-	License   []string `json:"license"`
-	Author    string   `json:"author"`
-	Resources struct {
+	Name         string   `json:"name"`
+	Distribution string   `json:"distribution"`
+	Abstract     string   `json:"abstract"`
+	Version      string   `json:"version"`
+	License      []string `json:"license"`
+	Author       string   `json:"author"`
+	Resources    struct {
 		Homepage   string `json:"homepage"`
 		Repository struct {
 			URL  string `json:"url"`
@@ -92,6 +96,8 @@ type releaseInfo struct {
 	License      []string `json:"license"`
 	Status       string   `json:"status"`
 	Checksum     string   `json:"checksum_sha256"`
+
+	Dependency []dependencyInfo `json:"dependency"`
 }
 
 type authorResponse struct {
@@ -101,16 +107,52 @@ type authorResponse struct {
 	Website []string `json:"website"`
 }
 
-func (r *Registry) FetchPackage(ctx context.Context, name string) (*core.Package, error) {
-	// Normalize name: replace - with ::
-	moduleName := strings.ReplaceAll(name, "-", "::")
-	url := fmt.Sprintf("%s/v1/module/%s", r.baseURL, moduleName)
+// distributionName turns a module name into the name of its distribution, which
+// is how CPAN identifies a package: Moose::Role is written Moose-Role.
+func distributionName(name string) string {
+	return strings.ReplaceAll(name, "::", "-")
+}
 
-	var resp distributionResponse
-	if err := r.client.GetJSON(ctx, url, &resp); err != nil {
+// fetchLatest downloads the newest release of a distribution, or of the one that has the module of that name.
+func (r *Registry) fetchLatest(ctx context.Context, name string) (*distributionResponse, error) {
+	resp, err := r.fetchRelease(ctx, name, distributionName(name))
+	var notFound *core.NotFoundError
+	if !errors.As(err, &notFound) || strings.Contains(name, "-") {
+		return resp, err
+	}
+
+	var module struct {
+		Distribution string `json:"distribution"`
+	}
+	endpoint := fmt.Sprintf("%s/v1/module/%s", r.baseURL, neturl.PathEscape(name))
+	if err := r.client.GetJSON(ctx, endpoint, &module); err != nil {
 		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
 			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name}
 		}
+		return nil, err
+	}
+	if module.Distribution == "" {
+		return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name}
+	}
+	return r.fetchRelease(ctx, name, module.Distribution)
+}
+
+func (r *Registry) fetchRelease(ctx context.Context, name, distribution string) (*distributionResponse, error) {
+	endpoint := fmt.Sprintf("%s/v1/release/%s", r.baseURL, neturl.PathEscape(distribution))
+
+	var resp distributionResponse
+	if err := r.client.GetJSON(ctx, endpoint, &resp); err != nil {
+		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
+			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name}
+		}
+		return nil, err
+	}
+	return &resp, nil
+}
+
+func (r *Registry) FetchPackage(ctx context.Context, name string) (*core.Package, error) {
+	resp, err := r.fetchLatest(ctx, name)
+	if err != nil {
 		return nil, err
 	}
 
@@ -127,12 +169,18 @@ func (r *Registry) FetchPackage(ctx context.Context, name string) (*core.Package
 		licenses = strings.Join(resp.License, ",")
 	}
 
+	pkgName := resp.Distribution
+	if pkgName == "" {
+		pkgName = distributionName(name)
+	}
+
 	return &core.Package{
-		Name:        resp.Name,
-		Description: resp.Abstract,
-		Homepage:    resp.Resources.Homepage,
-		Repository:  repository,
-		Licenses:    licenses,
+		Name:          pkgName,
+		Description:   resp.Abstract,
+		Homepage:      resp.Resources.Homepage,
+		Repository:    repository,
+		Licenses:      licenses,
+		LatestVersion: resp.Version,
 		Metadata: map[string]any{
 			"author":     resp.Author,
 			"bugtracker": resp.Resources.Bugtracker.Web,
@@ -188,18 +236,40 @@ func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Versi
 	return versions, nil
 }
 
-func (r *Registry) FetchDependencies(ctx context.Context, name, version string) ([]core.Dependency, error) {
-	// Fetch the release info
-	distName := strings.ReplaceAll(name, "::", "-")
-	releaseName := fmt.Sprintf("%s-%s", distName, version)
-	url := fmt.Sprintf("%s/v1/release/%s", r.baseURL, releaseName)
+// queryTerm quotes a value for the query of the release search.
+func queryTerm(value string) string {
+	value = strings.ReplaceAll(value, `\`, `\\`)
+	value = strings.ReplaceAll(value, `"`, `\"`)
+	return `"` + value + `"`
+}
 
-	var resp distributionResponse
-	if err := r.client.GetJSON(ctx, url, &resp); err != nil {
+// FetchDependencies finds the release by distribution and version, whichever author uploaded it.
+func (r *Registry) FetchDependencies(ctx context.Context, name, version string) ([]core.Dependency, error) {
+	distName := distributionName(name)
+	params := neturl.Values{}
+	params.Set("q", "distribution:"+queryTerm(distName)+" AND version:"+queryTerm(version))
+	params.Set("size", "10")
+	params.Set("_source", "name,distribution,version,author,dependency")
+	endpoint := fmt.Sprintf("%s/v1/release/_search?%s", r.baseURL, params.Encode())
+
+	var search releaseSearchResponse
+	if err := r.client.GetJSON(ctx, endpoint, &search); err != nil {
 		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
 			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name, Version: version}
 		}
 		return nil, err
+	}
+
+	var resp *releaseInfo
+	for i := range search.Hits.Hits {
+		hit := &search.Hits.Hits[i].Source
+		if hit.Version == version && hit.Distribution == distName {
+			resp = hit
+			break
+		}
+	}
+	if resp == nil {
+		return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name, Version: version}
 	}
 
 	var deps []core.Dependency
@@ -243,15 +313,9 @@ func mapPhaseToScope(phase, relationship string) core.Scope {
 }
 
 func (r *Registry) FetchMaintainers(ctx context.Context, name string) ([]core.Maintainer, error) {
-	// First get the module to find the author
-	moduleName := strings.ReplaceAll(name, "-", "::")
-	moduleURL := fmt.Sprintf("%s/v1/module/%s", r.baseURL, moduleName)
-
-	var moduleResp distributionResponse
-	if err := r.client.GetJSON(ctx, moduleURL, &moduleResp); err != nil {
-		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
-			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name}
-		}
+	// The author of the newest release
+	moduleResp, err := r.fetchLatest(ctx, name)
+	if err != nil {
 		return nil, err
 	}
 

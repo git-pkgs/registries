@@ -219,6 +219,10 @@ Description: A system for 'declaratively' creating graphics,
 
 **Author:** Maintainer info via `/author/{pauseid}` endpoint.
 
+**Package:** `/v1/release/{distribution}` is the newest release, as a flat object with the distribution name, abstract, license, resources and dependencies. The module endpoint (`/v1/module/{module}`) describes a file, with a name like `Moose.pm`, so it is only used to find the distribution of a module name such as `LWP::UserAgent` (libwww-perl).
+
+**Older releases:** `/v1/release/{distribution}-{version}` is a 404. The release endpoint wants the author as well, and answers with the release nested in `release`. The adapter searches by distribution and version instead (`/v1/release/_search?q=distribution:"Moose" AND version:"2.4001"`), whose hit holds the dependencies, and checks the distribution and version of the hit.
+
 ## Hackage
 
 **API:** Versions come from `https://hackage.haskell.org/package/{name}/preferred.json`, which has `normal-version` and `deprecated-version` lists. Without the `.json` the same path answers with an HTML page. Upload times are at `/package/{name}-{version}/upload-time`.
