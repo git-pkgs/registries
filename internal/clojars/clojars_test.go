@@ -267,7 +267,7 @@ func TestFetchDependenciesReadsOptionalAndOnlyProjectDependencies(t *testing.T) 
 	for _, d := range deps {
 		got = append(got, strings.Join([]string{d.Name, d.Requirements, string(d.Scope), map[bool]string{true: "optional", false: "required"}[d.Optional]}, "|"))
 	}
-	want := []string{"g/a|1.0|runtime|optional", "same|3.1|build|required", "x/y|7.0|runtime|required"}
+	want := []string{"g/a|1.0|optional|optional", "same|3.1|build|required", "x/y|7.0|runtime|required"}
 	if !slices.Equal(got, want) {
 		t.Errorf("dependencies = %q, want %q", got, want)
 	}

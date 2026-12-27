@@ -213,10 +213,14 @@ func (r *Registry) FetchDependencies(ctx context.Context, name, version string) 
 
 	deps := make([]core.Dependency, len(ep.Dependencies))
 	for i, d := range ep.Dependencies {
+		scope := mapScope(d.Scope)
+		if d.Optional {
+			scope = core.Optional
+		}
 		deps[i] = core.Dependency{
 			Name:         formatName(d.GroupID, d.ArtifactID),
 			Requirements: d.Version,
-			Scope:        mapScope(d.Scope),
+			Scope:        scope,
 			Optional:     d.Optional,
 		}
 	}
