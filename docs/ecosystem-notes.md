@@ -203,6 +203,12 @@ Description: A system for 'declaratively' creating graphics,
 
 **Versions:** Listed in `recent_versions` array.
 
+**Package details:** The artifact response has the description, homepage, `scm` (with `url`), `licenses` (objects with `name` and `url`, not strings) and `latest_version` as of the latest version. It also lists the dependencies of the latest version only.
+
+**No endpoint for a single version:** `/api/artifacts/{group}/{name}/versions/{version}` is a 404, so there is no date or license for a version.
+
+**Dependencies:** Read from the POM of the release at `https://repo.clojars.org/{group as path}/{name}/{version}/{name}-{version}.pom`, so that every version has its own.
+
 ## CPAN
 
 **API:** `https://fastapi.metacpan.org/v1/release/{distribution}`

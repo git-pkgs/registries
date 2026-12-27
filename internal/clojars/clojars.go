@@ -3,17 +3,20 @@ package clojars
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	neturl "net/url"
 	"strings"
-	"time"
 
+	"github.com/git-pkgs/pom"
 	"github.com/git-pkgs/registries/internal/core"
+	"github.com/git-pkgs/registries/internal/urlparser"
 )
 
 const (
-	DefaultURL  = "https://clojars.org"
-	ecosystem   = "clojars"
-	msPerSecond = 1000
+	DefaultURL     = "https://clojars.org"
+	DefaultRepoURL = "https://repo.clojars.org"
+	ecosystem      = "clojars"
 )
 
 func init() {
@@ -24,8 +27,13 @@ func init() {
 
 type Registry struct {
 	baseURL string
-	client  *core.Client
-	urls    *URLs
+	// repoURL is the repository with the files of the releases. For the real
+	// registry that is another host. A registry at any other address, such as
+	// a mirror, is taken to serve them under /repo, as clojars.org does.
+	repoURL  string
+	client   *core.Client
+	urls     *URLs
+	resolver *pom.Resolver
 }
 
 func New(baseURL string, client *core.Client) *Registry {
@@ -36,8 +44,28 @@ func New(baseURL string, client *core.Client) *Registry {
 		baseURL: strings.TrimSuffix(baseURL, "/"),
 		client:  client,
 	}
+	r.repoURL = r.baseURL + "/repo"
+	if r.baseURL == DefaultURL {
+		r.repoURL = DefaultRepoURL
+	}
 	r.urls = &URLs{baseURL: r.baseURL}
+	r.resolver = pom.NewResolver(pom.NewCachingFetcher(&clientFetcher{client: client, repoURL: r.repoURL}))
 	return r
+}
+
+// clientFetcher adapts core.Client to pom.Fetcher so the resolver's requests
+// share the rate limiting, retries and circuit breaker of the other calls.
+type clientFetcher struct {
+	client  *core.Client
+	repoURL string
+}
+
+func (f *clientFetcher) Fetch(ctx context.Context, gav pom.GAV) (*pom.POM, error) {
+	body, err := f.client.GetBody(ctx, pom.POMURL(f.repoURL, gav))
+	if err != nil {
+		return nil, err
+	}
+	return pom.ParsePOM(body)
 }
 
 func (r *Registry) Ecosystem() string {
@@ -53,6 +81,9 @@ type artifactResponse struct {
 	JarName        string        `json:"jar_name"`
 	Description    string        `json:"description"`
 	Homepage       string        `json:"homepage"`
+	LatestVersion  string        `json:"latest_version"`
+	SCM            scmInfo       `json:"scm"`
+	Licenses       []licenseInfo `json:"licenses"`
 	RecentVersions []versionInfo `json:"recent_versions"`
 }
 
@@ -61,27 +92,15 @@ type versionInfo struct {
 	Downloads int    `json:"downloads"`
 }
 
-type versionDetailResponse struct {
-	Version      string    `json:"version"`
-	Description  string    `json:"description"`
-	Homepage     string    `json:"homepage"`
-	CreatedEpoch int64     `json:"created"`
-	Licenses     []string  `json:"licenses"`
-	SCM          scmInfo   `json:"scm"`
-	Dependencies []depInfo `json:"dependencies"`
+type licenseInfo struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
 }
 
 type scmInfo struct {
 	URL        string `json:"url"`
 	Tag        string `json:"tag"`
 	Connection string `json:"connection"`
-}
-
-type depInfo struct {
-	GroupName string `json:"group_name"`
-	JarName   string `json:"jar_name"`
-	Version   string `json:"version"`
-	Scope     string `json:"scope"`
 }
 
 // ParseCoordinates parses a Clojars coordinate string (group/artifact or just artifact)
@@ -101,56 +120,67 @@ func formatName(group, artifact string) string {
 	return fmt.Sprintf("%s/%s", group, artifact)
 }
 
-func (r *Registry) FetchPackage(ctx context.Context, name string) (*core.Package, error) {
+func (r *Registry) fetchArtifact(ctx context.Context, name string) (*artifactResponse, error) {
 	group, artifact := ParseCoordinates(name)
-	url := fmt.Sprintf("%s/api/artifacts/%s/%s", r.baseURL, group, artifact)
+	endpoint := fmt.Sprintf("%s/api/artifacts/%s/%s", r.baseURL, neturl.PathEscape(group), neturl.PathEscape(artifact))
 
 	var resp artifactResponse
-	if err := r.client.GetJSON(ctx, url, &resp); err != nil {
+	if err := r.client.GetJSON(ctx, endpoint, &resp); err != nil {
 		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
 			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name}
 		}
 		return nil, err
 	}
+	return &resp, nil
+}
 
-	pkg := &core.Package{
-		Name:        formatName(resp.GroupName, resp.JarName),
-		Description: resp.Description,
-		Homepage:    resp.Homepage,
-		Namespace:   resp.GroupName,
+func (s scmInfo) repository() string {
+	if repo := urlparser.Parse(s.URL); repo != "" {
+		return repo
+	}
+	// scm:git:git://github.com/owner/name.git
+	if parts := strings.SplitN(s.Connection, ":", 3); len(parts) == 3 && parts[0] == "scm" {
+		return urlparser.Parse(parts[2])
+	}
+	return ""
+}
+
+func (r *Registry) FetchPackage(ctx context.Context, name string) (*core.Package, error) {
+	resp, err := r.fetchArtifact(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+
+	var licenses []string
+	for _, l := range resp.Licenses {
+		switch {
+		case l.Name != "":
+			licenses = append(licenses, l.Name)
+		case l.URL != "":
+			licenses = append(licenses, l.URL)
+		}
+	}
+
+	return &core.Package{
+		Name:          formatName(resp.GroupName, resp.JarName),
+		Description:   resp.Description,
+		Homepage:      resp.Homepage,
+		Repository:    resp.SCM.repository(),
+		Licenses:      strings.Join(licenses, ","),
+		Namespace:     resp.GroupName,
+		LatestVersion: resp.LatestVersion,
 		Metadata: map[string]any{
 			"group_name": resp.GroupName,
 			"jar_name":   resp.JarName,
 		},
-	}
-
-	// Try to get more details from the latest version
-	if len(resp.RecentVersions) > 0 {
-		latestVersion := resp.RecentVersions[0].Version
-		versionURL := fmt.Sprintf("%s/api/artifacts/%s/%s/versions/%s", r.baseURL, group, artifact, latestVersion)
-		var versionResp versionDetailResponse
-		if err := r.client.GetJSON(ctx, versionURL, &versionResp); err == nil {
-			if versionResp.SCM.URL != "" {
-				pkg.Repository = strings.TrimSuffix(versionResp.SCM.URL, ".git")
-			}
-			if len(versionResp.Licenses) > 0 {
-				pkg.Licenses = strings.Join(versionResp.Licenses, ",")
-			}
-		}
-	}
-
-	return pkg, nil
+	}, nil
 }
 
+// FetchVersions lists the versions of the artifact. Clojars has no API for the
+// date or the license of a single version, so neither is set.
 func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Version, error) {
-	group, artifact := ParseCoordinates(name)
-	url := fmt.Sprintf("%s/api/artifacts/%s/%s", r.baseURL, group, artifact)
-
-	var resp artifactResponse
-	if err := r.client.GetJSON(ctx, url, &resp); err != nil {
-		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
-			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name}
-		}
+	resp, err := r.fetchArtifact(ctx, name)
+	if err != nil {
 		return nil, err
 	}
 
@@ -162,44 +192,36 @@ func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Versi
 				"downloads": v.Downloads,
 			},
 		}
-
-		// Try to get detailed version info
-		versionURL := fmt.Sprintf("%s/api/artifacts/%s/%s/versions/%s", r.baseURL, group, artifact, v.Version)
-		var versionResp versionDetailResponse
-		if err := r.client.GetJSON(ctx, versionURL, &versionResp); err == nil {
-			if versionResp.CreatedEpoch > 0 {
-				versions[i].PublishedAt = time.Unix(versionResp.CreatedEpoch/msPerSecond, 0)
-			}
-			if len(versionResp.Licenses) > 0 {
-				versions[i].Licenses = strings.Join(versionResp.Licenses, ",")
-			}
-		}
 	}
 
 	return versions, nil
 }
 
+// FetchDependencies reads the POM of the release, so that every version gets
+// its own dependencies. The artifact response only has those of the latest.
 func (r *Registry) FetchDependencies(ctx context.Context, name, version string) ([]core.Dependency, error) {
 	group, artifact := ParseCoordinates(name)
-	url := fmt.Sprintf("%s/api/artifacts/%s/%s/versions/%s", r.baseURL, group, artifact, version)
 
-	var resp versionDetailResponse
-	if err := r.client.GetJSON(ctx, url, &resp); err != nil {
-		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
+	ep, err := r.resolver.Resolve(ctx, pom.GAV{GroupID: group, ArtifactID: artifact, Version: version}, pom.Options{})
+	if err != nil {
+		var httpErr *core.HTTPError
+		if errors.As(err, &httpErr) && httpErr.IsNotFound() {
 			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name, Version: version}
 		}
-		return nil, err
+		return nil, fmt.Errorf("reading the POM of %s %s: %w", name, version, err)
 	}
 
-	deps := make([]core.Dependency, len(resp.Dependencies))
-	for i, d := range resp.Dependencies {
-		depName := formatName(d.GroupName, d.JarName)
+	deps := make([]core.Dependency, len(ep.Dependencies))
+	for i, d := range ep.Dependencies {
 		scope := mapScope(d.Scope)
-
+		if d.Optional {
+			scope = core.Optional
+		}
 		deps[i] = core.Dependency{
-			Name:         depName,
+			Name:         formatName(d.GroupID, d.ArtifactID),
 			Requirements: d.Version,
 			Scope:        scope,
+			Optional:     d.Optional,
 		}
 	}
 
