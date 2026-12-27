@@ -128,6 +128,10 @@ func encodePath(path string) string {
 
 **Releases:** Version info nested in `releases` array with download URLs.
 
+**Rate limit:** 100 requests a minute for each address (`x-ratelimit-limit`, `x-ratelimit-remaining` and `x-ratelimit-reset` come with every response). A 429 has `Retry-After` in seconds, which the client returns as a `RateLimitError`.
+
+**Versions:** `/api/packages/{name}` has every release with its date and downloads, and a `retirements` map with the reason and message of the retired ones, so `FetchVersions` makes one request. Only `/api/packages/{name}/releases/{version}` has the `checksum`, so `FetchVersions` leaves `Integrity` empty and `FetchVersion` makes the request for one release. A request for each release is more than the limit for a package with more than 99 of them (phoenix has almost 200).
+
 ## Pub
 
 **API:** `https://pub.dev/api/packages/{name}`

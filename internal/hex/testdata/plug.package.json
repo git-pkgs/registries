@@ -1,0 +1,1745 @@
+{
+ "name": "plug",
+ "meta": {
+  "links": {
+   "Changelog": "https://github.com/elixir-plug/plug/blob/main/CHANGELOG.md",
+   "GitHub": "https://github.com/elixir-plug/plug"
+  },
+  "description": "Compose web applications with functions",
+  "licenses": [
+   "Apache-2.0"
+  ],
+  "maintainers": []
+ },
+ "releases": [
+  {
+   "version": "1.21.0",
+   "url": "https://hex.pm/api/packages/plug/releases/1.21.0",
+   "has_docs": true,
+   "inserted_at": "2026-12-22T10:02:59.630733Z",
+   "downloads": {
+    "all": 228461,
+    "day": 52379,
+    "recent": 228461,
+    "week": 228461
+   }
+  },
+  {
+   "version": "1.20.6",
+   "url": "https://hex.pm/api/packages/plug/releases/1.20.6",
+   "has_docs": true,
+   "inserted_at": "2026-12-12T11:10:54.242324Z",
+   "downloads": {
+    "all": 417831,
+    "day": 10961,
+    "recent": 417831,
+    "week": 182664
+   }
+  },
+  {
+   "version": "1.20.5",
+   "url": "https://hex.pm/api/packages/plug/releases/1.20.5",
+   "has_docs": true,
+   "inserted_at": "2026-12-10T10:20:14.341639Z",
+   "downloads": {
+    "all": 230607,
+    "day": 2954,
+    "recent": 230607,
+    "week": 57557
+   }
+  },
+  {
+   "version": "1.20.4",
+   "url": "https://hex.pm/api/packages/plug/releases/1.20.4",
+   "has_docs": true,
+   "inserted_at": "2026-11-17T16:35:24.667750Z",
+   "downloads": {
+    "all": 1674458,
+    "day": 7210,
+    "recent": 1674458,
+    "week": 127944
+   }
+  },
+  {
+   "version": "1.20.3",
+   "url": "https://hex.pm/api/packages/plug/releases/1.20.3",
+   "has_docs": true,
+   "inserted_at": "2026-07-09T09:42:46.341861Z",
+   "downloads": {
+    "all": 7567614,
+    "day": 9535,
+    "recent": 4853975,
+    "week": 101546
+   }
+  },
+  {
+   "version": "1.20.2",
+   "url": "https://hex.pm/api/packages/plug/releases/1.20.2",
+   "has_docs": true,
+   "inserted_at": "2026-06-30T12:46:26.159516Z",
+   "downloads": {
+    "all": 458947,
+    "day": 234,
+    "recent": 71440,
+    "week": 2716
+   }
+  },
+  {
+   "version": "1.20.1",
+   "url": "https://hex.pm/api/packages/plug/releases/1.20.1",
+   "has_docs": true,
+   "inserted_at": "2026-06-23T15:53:56.010959Z",
+   "downloads": {
+    "all": 227807,
+    "day": 121,
+    "recent": 32694,
+    "week": 1892
+   }
+  },
+  {
+   "version": "1.20.0",
+   "url": "https://hex.pm/api/packages/plug/releases/1.20.0",
+   "has_docs": true,
+   "inserted_at": "2026-06-23T11:32:44.667819Z",
+   "downloads": {
+    "all": 10096,
+    "day": 10,
+    "recent": 2516,
+    "week": 116
+   }
+  },
+  {
+   "version": "1.19.5",
+   "url": "https://hex.pm/api/packages/plug/releases/1.19.5",
+   "has_docs": true,
+   "inserted_at": "2026-07-09T09:46:58.028308Z",
+   "downloads": {
+    "all": 239966,
+    "day": 832,
+    "recent": 152218,
+    "week": 8356
+   }
+  },
+  {
+   "version": "1.19.4",
+   "url": "https://hex.pm/api/packages/plug/releases/1.19.4",
+   "has_docs": true,
+   "inserted_at": "2026-06-30T14:27:24.114820Z",
+   "downloads": {
+    "all": 21461,
+    "day": 53,
+    "recent": 7817,
+    "week": 670
+   }
+  },
+  {
+   "version": "1.19.3",
+   "url": "https://hex.pm/api/packages/plug/releases/1.19.3",
+   "has_docs": true,
+   "inserted_at": "2026-06-23T11:10:15.462407Z",
+   "downloads": {
+    "all": 15004,
+    "day": 2,
+    "recent": 4255,
+    "week": 244
+   }
+  },
+  {
+   "version": "1.19.2",
+   "url": "https://hex.pm/api/packages/plug/releases/1.19.2",
+   "has_docs": true,
+   "inserted_at": "2026-05-14T09:20:07.319120Z",
+   "downloads": {
+    "all": 1555220,
+    "day": 939,
+    "recent": 194616,
+    "week": 8294
+   }
+  },
+  {
+   "version": "1.19.1",
+   "url": "https://hex.pm/api/packages/plug/releases/1.19.1",
+   "has_docs": true,
+   "inserted_at": "2025-12-09T07:32:52.189200Z",
+   "downloads": {
+    "all": 4377586,
+    "day": 2439,
+    "recent": 473667,
+    "week": 22053
+   }
+  },
+  {
+   "version": "1.19.0",
+   "url": "https://hex.pm/api/packages/plug/releases/1.19.0",
+   "has_docs": true,
+   "inserted_at": "2025-12-08T10:12:42.737160Z",
+   "downloads": {
+    "all": 25763,
+    "day": 13,
+    "recent": 1799,
+    "week": 127
+   }
+  },
+  {
+   "version": "1.18.5",
+   "url": "https://hex.pm/api/packages/plug/releases/1.18.5",
+   "has_docs": true,
+   "inserted_at": "2026-07-09T09:50:55.633510Z",
+   "downloads": {
+    "all": 64891,
+    "day": 226,
+    "recent": 42096,
+    "week": 2426
+   }
+  },
+  {
+   "version": "1.18.4",
+   "url": "https://hex.pm/api/packages/plug/releases/1.18.4",
+   "has_docs": true,
+   "inserted_at": "2026-06-30T14:40:46.098522Z",
+   "downloads": {
+    "all": 6375,
+    "day": 2,
+    "recent": 1094,
+    "week": 43
+   }
+  },
+  {
+   "version": "1.18.3",
+   "url": "https://hex.pm/api/packages/plug/releases/1.18.3",
+   "has_docs": true,
+   "inserted_at": "2026-06-23T11:14:44.417559Z",
+   "downloads": {
+    "all": 2598,
+    "day": 2,
+    "recent": 891,
+    "week": 42
+   }
+  },
+  {
+   "version": "1.18.2",
+   "url": "https://hex.pm/api/packages/plug/releases/1.18.2",
+   "has_docs": true,
+   "inserted_at": "2026-05-14T09:22:22.174644Z",
+   "downloads": {
+    "all": 16759,
+    "day": 4,
+    "recent": 622,
+    "week": 33
+   }
+  },
+  {
+   "version": "1.18.1",
+   "url": "https://hex.pm/api/packages/plug/releases/1.18.1",
+   "has_docs": true,
+   "inserted_at": "2025-07-01T16:45:39.233010Z",
+   "downloads": {
+    "all": 4850254,
+    "day": 1997,
+    "recent": 216526,
+    "week": 19115
+   }
+  },
+  {
+   "version": "1.18.0",
+   "url": "https://hex.pm/api/packages/plug/releases/1.18.0",
+   "has_docs": true,
+   "inserted_at": "2025-05-28T06:31:58.895804Z",
+   "downloads": {
+    "all": 1510168,
+    "day": 309,
+    "recent": 53939,
+    "week": 2611
+   }
+  },
+  {
+   "version": "1.17.4",
+   "url": "https://hex.pm/api/packages/plug/releases/1.17.4",
+   "has_docs": true,
+   "inserted_at": "2026-07-09T09:54:17.889331Z",
+   "downloads": {
+    "all": 8032,
+    "day": 7,
+    "recent": 5570,
+    "week": 293
+   }
+  },
+  {
+   "version": "1.17.3",
+   "url": "https://hex.pm/api/packages/plug/releases/1.17.3",
+   "has_docs": true,
+   "inserted_at": "2026-06-30T14:51:22.377184Z",
+   "downloads": {
+    "all": 694,
+    "day": 2,
+    "recent": 327,
+    "week": 15
+   }
+  },
+  {
+   "version": "1.17.2",
+   "url": "https://hex.pm/api/packages/plug/releases/1.17.2",
+   "has_docs": true,
+   "inserted_at": "2026-06-23T11:18:43.673885Z",
+   "downloads": {
+    "all": 680,
+    "day": 2,
+    "recent": 274,
+    "week": 7
+   }
+  },
+  {
+   "version": "1.17.1",
+   "url": "https://hex.pm/api/packages/plug/releases/1.17.1",
+   "has_docs": true,
+   "inserted_at": "2026-05-14T09:23:49.897652Z",
+   "downloads": {
+    "all": 4017,
+    "day": 2,
+    "recent": 523,
+    "week": 17
+   }
+  },
+  {
+   "version": "1.17.0",
+   "url": "https://hex.pm/api/packages/plug/releases/1.17.0",
+   "has_docs": true,
+   "inserted_at": "2025-03-14T16:16:30.798813Z",
+   "downloads": {
+    "all": 2560481,
+    "day": 238,
+    "recent": 53935,
+    "week": 2526
+   }
+  },
+  {
+   "version": "1.16.6",
+   "url": "https://hex.pm/api/packages/plug/releases/1.16.6",
+   "has_docs": true,
+   "inserted_at": "2026-07-09T09:56:16.221522Z",
+   "downloads": {
+    "all": 29643,
+    "day": 315,
+    "recent": 25554,
+    "week": 2583
+   }
+  },
+  {
+   "version": "1.16.5",
+   "url": "https://hex.pm/api/packages/plug/releases/1.16.5",
+   "has_docs": true,
+   "inserted_at": "2026-06-30T14:58:55.633243Z",
+   "downloads": {
+    "all": 2279,
+    "day": 2,
+    "recent": 1131,
+    "week": 67
+   }
+  },
+  {
+   "version": "1.16.4",
+   "url": "https://hex.pm/api/packages/plug/releases/1.16.4",
+   "has_docs": true,
+   "inserted_at": "2026-06-23T11:21:19.428960Z",
+   "downloads": {
+    "all": 3092,
+    "day": 25,
+    "recent": 2221,
+    "week": 176
+   }
+  },
+  {
+   "version": "1.16.3",
+   "url": "https://hex.pm/api/packages/plug/releases/1.16.3",
+   "has_docs": true,
+   "inserted_at": "2026-05-14T09:25:11.732819Z",
+   "downloads": {
+    "all": 6498,
+    "day": 14,
+    "recent": 1224,
+    "week": 46
+   }
+  },
+  {
+   "version": "1.16.2",
+   "url": "https://hex.pm/api/packages/plug/releases/1.16.2",
+   "has_docs": true,
+   "inserted_at": "2025-03-14T15:43:07.561881Z",
+   "downloads": {
+    "all": 125454,
+    "day": 3,
+    "recent": 1719,
+    "week": 64
+   }
+  },
+  {
+   "version": "1.16.1",
+   "url": "https://hex.pm/api/packages/plug/releases/1.16.1",
+   "has_docs": true,
+   "inserted_at": "2024-06-20T13:57:58.725910Z",
+   "downloads": {
+    "all": 11465543,
+    "day": 2299,
+    "recent": 170495,
+    "week": 17329
+   }
+  },
+  {
+   "version": "1.16.0",
+   "url": "https://hex.pm/api/packages/plug/releases/1.16.0",
+   "has_docs": true,
+   "inserted_at": "2024-05-18T09:28:20.121280Z",
+   "downloads": {
+    "all": 1337195,
+    "day": 183,
+    "recent": 16659,
+    "week": 1524
+   }
+  },
+  {
+   "version": "1.15.6",
+   "url": "https://hex.pm/api/packages/plug/releases/1.15.6",
+   "has_docs": true,
+   "inserted_at": "2026-06-30T15:02:13.615892Z",
+   "downloads": {
+    "all": 19888,
+    "day": 75,
+    "recent": 13830,
+    "week": 779
+   }
+  },
+  {
+   "version": "1.15.5",
+   "url": "https://hex.pm/api/packages/plug/releases/1.15.5",
+   "has_docs": true,
+   "inserted_at": "2026-06-23T11:24:31.059276Z",
+   "downloads": {
+    "all": 11662,
+    "day": 47,
+    "recent": 5244,
+    "week": 323
+   }
+  },
+  {
+   "version": "1.15.4",
+   "url": "https://hex.pm/api/packages/plug/releases/1.15.4",
+   "has_docs": true,
+   "inserted_at": "2026-05-14T09:27:31.757297Z",
+   "downloads": {
+    "all": 10220,
+    "day": 4,
+    "recent": 705,
+    "week": 21
+   }
+  },
+  {
+   "version": "1.15.3",
+   "url": "https://hex.pm/api/packages/plug/releases/1.15.3",
+   "has_docs": true,
+   "inserted_at": "2024-01-16T07:01:30.552212Z",
+   "downloads": {
+    "all": 4790477,
+    "day": 312,
+    "recent": 41373,
+    "week": 3369
+   }
+  },
+  {
+   "version": "1.15.2",
+   "url": "https://hex.pm/api/packages/plug/releases/1.15.2",
+   "has_docs": true,
+   "inserted_at": "2023-11-14T09:55:27.688653Z",
+   "downloads": {
+    "all": 2127106,
+    "day": 274,
+    "recent": 14595,
+    "week": 2417
+   }
+  },
+  {
+   "version": "1.15.1",
+   "url": "https://hex.pm/api/packages/plug/releases/1.15.1",
+   "has_docs": true,
+   "inserted_at": "2023-10-06T09:51:03.778796Z",
+   "downloads": {
+    "all": 1727722,
+    "day": 371,
+    "recent": 23371,
+    "week": 1552
+   }
+  },
+  {
+   "version": "1.15.0",
+   "url": "https://hex.pm/api/packages/plug/releases/1.15.0",
+   "has_docs": true,
+   "inserted_at": "2023-10-01T18:33:24.992800Z",
+   "downloads": {
+    "all": 292051,
+    "day": 25,
+    "recent": 5797,
+    "week": 1560
+   }
+  },
+  {
+   "version": "1.14.2",
+   "url": "https://hex.pm/api/packages/plug/releases/1.14.2",
+   "has_docs": true,
+   "inserted_at": "2023-03-23T15:22:08.887949Z",
+   "downloads": {
+    "all": 8318385,
+    "day": 385,
+    "recent": 82851,
+    "week": 3635
+   }
+  },
+  {
+   "version": "1.14.1",
+   "url": "https://hex.pm/api/packages/plug/releases/1.14.1",
+   "has_docs": true,
+   "inserted_at": "2023-03-17T11:05:26.658423Z",
+   "downloads": {
+    "all": 525274,
+    "day": 19,
+    "recent": 3314,
+    "week": 125
+   }
+  },
+  {
+   "version": "1.14.0",
+   "url": "https://hex.pm/api/packages/plug/releases/1.14.0",
+   "has_docs": true,
+   "inserted_at": "2022-10-31T15:34:06.093914Z",
+   "downloads": {
+    "all": 5691380,
+    "day": 234,
+    "recent": 60918,
+    "week": 3560
+   }
+  },
+  {
+   "version": "1.13.6",
+   "url": "https://hex.pm/api/packages/plug/releases/1.13.6",
+   "has_docs": true,
+   "inserted_at": "2022-04-14T09:08:16.297297Z",
+   "downloads": {
+    "all": 6351815,
+    "day": 336,
+    "recent": 36226,
+    "week": 2545
+   }
+  },
+  {
+   "version": "1.13.5",
+   "url": "https://hex.pm/api/packages/plug/releases/1.13.5",
+   "has_docs": true,
+   "inserted_at": "2022-04-11T07:01:06.797472Z",
+   "downloads": {
+    "all": 386651,
+    "day": 2,
+    "recent": 6834,
+    "week": 43
+   }
+  },
+  {
+   "version": "1.13.4",
+   "url": "https://hex.pm/api/packages/plug/releases/1.13.4",
+   "has_docs": true,
+   "inserted_at": "2022-03-10T07:15:33.433593Z",
+   "downloads": {
+    "all": 679350,
+    "day": 93,
+    "recent": 3780,
+    "week": 814
+   }
+  },
+  {
+   "version": "1.13.3",
+   "url": "https://hex.pm/api/packages/plug/releases/1.13.3",
+   "has_docs": true,
+   "inserted_at": "2022-02-12T11:43:37.340074Z",
+   "downloads": {
+    "all": 542946,
+    "day": 42,
+    "recent": 2866,
+    "week": 280
+   }
+  },
+  {
+   "version": "1.13.2",
+   "url": "https://hex.pm/api/packages/plug/releases/1.13.2",
+   "has_docs": true,
+   "inserted_at": "2022-02-04T13:10:48.895139Z",
+   "downloads": {
+    "all": 185549,
+    "day": 11,
+    "recent": 1359,
+    "week": 93
+   }
+  },
+  {
+   "version": "1.13.1",
+   "url": "https://hex.pm/api/packages/plug/releases/1.13.1",
+   "has_docs": true,
+   "inserted_at": "2022-02-03T22:08:21.735313Z",
+   "downloads": {
+    "all": 7474,
+    "day": 22,
+    "recent": 354,
+    "week": 62
+   }
+  },
+  {
+   "version": "1.13.0",
+   "url": "https://hex.pm/api/packages/plug/releases/1.13.0",
+   "has_docs": true,
+   "inserted_at": "2022-02-02T19:44:21.975427Z",
+   "downloads": {
+    "all": 21374,
+    "day": 110,
+    "recent": 6583,
+    "week": 1674
+   }
+  },
+  {
+   "version": "1.12.1",
+   "url": "https://hex.pm/api/packages/plug/releases/1.12.1",
+   "has_docs": true,
+   "inserted_at": "2021-08-01T17:33:14.105620Z",
+   "downloads": {
+    "all": 4863740,
+    "day": 212,
+    "recent": 20791,
+    "week": 2504
+   }
+  },
+  {
+   "version": "1.12.0",
+   "url": "https://hex.pm/api/packages/plug/releases/1.12.0",
+   "has_docs": true,
+   "inserted_at": "2021-07-22T08:02:37.077735Z",
+   "downloads": {
+    "all": 957591,
+    "day": 22,
+    "recent": 1539,
+    "week": 151
+   }
+  },
+  {
+   "version": "1.11.1",
+   "url": "https://hex.pm/api/packages/plug/releases/1.11.1",
+   "has_docs": true,
+   "inserted_at": "2021-03-08T09:15:53.623363Z",
+   "downloads": {
+    "all": 5403044,
+    "day": 229,
+    "recent": 19837,
+    "week": 2052
+   }
+  },
+  {
+   "version": "1.11.0",
+   "url": "https://hex.pm/api/packages/plug/releases/1.11.0",
+   "has_docs": true,
+   "inserted_at": "2020-10-29T08:17:43.111246Z",
+   "downloads": {
+    "all": 23792416,
+    "day": 216,
+    "recent": 19252,
+    "week": 1534
+   }
+  },
+  {
+   "version": "1.10.4",
+   "url": "https://hex.pm/api/packages/plug/releases/1.10.4",
+   "has_docs": true,
+   "inserted_at": "2020-08-07T13:22:44.513005Z",
+   "downloads": {
+    "all": 7134973,
+    "day": 65,
+    "recent": 14573,
+    "week": 697
+   }
+  },
+  {
+   "version": "1.10.3",
+   "url": "https://hex.pm/api/packages/plug/releases/1.10.3",
+   "has_docs": true,
+   "inserted_at": "2020-06-10T17:08:21.857034Z",
+   "downloads": {
+    "all": 6526301,
+    "day": 69,
+    "recent": 6531,
+    "week": 717
+   }
+  },
+  {
+   "version": "1.10.2",
+   "url": "https://hex.pm/api/packages/plug/releases/1.10.2",
+   "has_docs": true,
+   "inserted_at": "2020-06-06T10:58:37.405169Z",
+   "downloads": {
+    "all": 717256,
+    "day": 2,
+    "recent": 494,
+    "week": 25
+   }
+  },
+  {
+   "version": "1.10.1",
+   "url": "https://hex.pm/api/packages/plug/releases/1.10.1",
+   "has_docs": true,
+   "inserted_at": "2020-05-15T08:08:35.881334Z",
+   "downloads": {
+    "all": 24440940,
+    "day": 5,
+    "recent": 4997,
+    "week": 112
+   }
+  },
+  {
+   "version": "1.10.0",
+   "url": "https://hex.pm/api/packages/plug/releases/1.10.0",
+   "has_docs": true,
+   "inserted_at": "2020-03-24T10:39:45.206263Z",
+   "downloads": {
+    "all": 1683199,
+    "day": 60,
+    "recent": 5541,
+    "week": 485
+   }
+  },
+  {
+   "version": "1.9.0",
+   "url": "https://hex.pm/api/packages/plug/releases/1.9.0",
+   "has_docs": true,
+   "inserted_at": "2020-02-07T09:10:56.491446Z",
+   "downloads": {
+    "all": 1223352,
+    "day": 49,
+    "recent": 3479,
+    "week": 443
+   }
+  },
+  {
+   "version": "1.8.3",
+   "url": "https://hex.pm/api/packages/plug/releases/1.8.3",
+   "has_docs": true,
+   "inserted_at": "2019-07-28T14:56:13.191949Z",
+   "downloads": {
+    "all": 6650044,
+    "day": 151,
+    "recent": 16928,
+    "week": 1231
+   }
+  },
+  {
+   "version": "1.8.2",
+   "url": "https://hex.pm/api/packages/plug/releases/1.8.2",
+   "has_docs": true,
+   "inserted_at": "2019-06-01T12:31:40.739931Z",
+   "downloads": {
+    "all": 4472197,
+    "day": 9,
+    "recent": 4836,
+    "week": 254
+   }
+  },
+  {
+   "version": "1.8.1",
+   "url": "https://hex.pm/api/packages/plug/releases/1.8.1",
+   "has_docs": true,
+   "inserted_at": "2019-06-01T11:27:23.123809Z",
+   "downloads": {
+    "all": 14892,
+    "day": 2,
+    "recent": 283,
+    "week": 8
+   }
+  },
+  {
+   "version": "1.8.0",
+   "url": "https://hex.pm/api/packages/plug/releases/1.8.0",
+   "has_docs": true,
+   "inserted_at": "2019-03-31T15:09:24.085143Z",
+   "downloads": {
+    "all": 1515470,
+    "day": 59,
+    "recent": 4552,
+    "week": 522
+   }
+  },
+  {
+   "version": "1.7.2",
+   "url": "https://hex.pm/api/packages/plug/releases/1.7.2",
+   "has_docs": true,
+   "inserted_at": "2019-02-09T10:09:47.998314Z",
+   "downloads": {
+    "all": 2331315,
+    "day": 34,
+    "recent": 6039,
+    "week": 439
+   }
+  },
+  {
+   "version": "1.7.1",
+   "url": "https://hex.pm/api/packages/plug/releases/1.7.1",
+   "has_docs": true,
+   "inserted_at": "2018-10-24T18:36:12.231252Z",
+   "downloads": {
+    "all": 1808195,
+    "day": 75,
+    "recent": 10892,
+    "week": 1494
+   }
+  },
+  {
+   "version": "1.7.0",
+   "url": "https://hex.pm/api/packages/plug/releases/1.7.0",
+   "has_docs": true,
+   "inserted_at": "2018-10-20T21:15:27.789237Z",
+   "downloads": {
+    "all": 61318,
+    "day": 6,
+    "recent": 1518,
+    "week": 51
+   }
+  },
+  {
+   "version": "1.6.4",
+   "url": "https://hex.pm/api/packages/plug/releases/1.6.4",
+   "has_docs": true,
+   "inserted_at": "2018-10-04T16:02:34.022754Z",
+   "downloads": {
+    "all": 284338,
+    "day": 3,
+    "recent": 905,
+    "week": 78
+   }
+  },
+  {
+   "version": "1.6.3",
+   "url": "https://hex.pm/api/packages/plug/releases/1.6.3",
+   "has_docs": true,
+   "inserted_at": "2018-09-14T16:15:00.395792Z",
+   "downloads": {
+    "all": 229176,
+    "day": 3,
+    "recent": 832,
+    "week": 43
+   }
+  },
+  {
+   "version": "1.6.2",
+   "url": "https://hex.pm/api/packages/plug/releases/1.6.2",
+   "has_docs": true,
+   "inserted_at": "2018-08-04T15:00:23.769282Z",
+   "downloads": {
+    "all": 571079,
+    "day": 37,
+    "recent": 1986,
+    "week": 187
+   }
+  },
+  {
+   "version": "1.6.1",
+   "url": "https://hex.pm/api/packages/plug/releases/1.6.1",
+   "has_docs": true,
+   "inserted_at": "2018-07-05T06:31:57.727722Z",
+   "downloads": {
+    "all": 296298,
+    "day": 38,
+    "recent": 2181,
+    "week": 197
+   }
+  },
+  {
+   "version": "1.6.0",
+   "url": "https://hex.pm/api/packages/plug/releases/1.6.0",
+   "has_docs": true,
+   "inserted_at": "2018-06-16T11:05:29.856028Z",
+   "downloads": {
+    "all": 193180,
+    "day": 10,
+    "recent": 1371,
+    "week": 90
+   }
+  },
+  {
+   "version": "1.5.1",
+   "url": "https://hex.pm/api/packages/plug/releases/1.5.1",
+   "has_docs": true,
+   "inserted_at": "2018-05-17T08:05:38.443485Z",
+   "downloads": {
+    "all": 506407,
+    "day": 22,
+    "recent": 1475,
+    "week": 227
+   }
+  },
+  {
+   "version": "1.5.0",
+   "url": "https://hex.pm/api/packages/plug/releases/1.5.0",
+   "has_docs": true,
+   "inserted_at": "2018-03-09T15:26:43.961710Z",
+   "downloads": {
+    "all": 818037,
+    "day": 58,
+    "recent": 4917,
+    "week": 327
+   }
+  },
+  {
+   "version": "1.5.0-rc.2",
+   "url": "https://hex.pm/api/packages/plug/releases/1.5.0-rc.2",
+   "has_docs": true,
+   "inserted_at": "2018-02-10T07:57:22.311423Z",
+   "downloads": {
+    "all": 3405,
+    "day": 2,
+    "recent": 195,
+    "week": 7
+   }
+  },
+  {
+   "version": "1.5.0-rc.1",
+   "url": "https://hex.pm/api/packages/plug/releases/1.5.0-rc.1",
+   "has_docs": true,
+   "inserted_at": "2018-01-28T11:06:33.341128Z",
+   "downloads": {
+    "all": 2546,
+    "day": 2,
+    "recent": 198,
+    "week": 7
+   }
+  },
+  {
+   "version": "1.5.0-rc.0",
+   "url": "https://hex.pm/api/packages/plug/releases/1.5.0-rc.0",
+   "has_docs": true,
+   "inserted_at": "2017-12-09T10:29:55.378435Z",
+   "downloads": {
+    "all": 7957,
+    "day": 2,
+    "recent": 518,
+    "week": 7
+   }
+  },
+  {
+   "version": "1.4.5",
+   "url": "https://hex.pm/api/packages/plug/releases/1.4.5",
+   "has_docs": true,
+   "inserted_at": "2018-02-16T08:00:05.417730Z",
+   "downloads": {
+    "all": 470688,
+    "day": 11,
+    "recent": 4954,
+    "week": 945
+   }
+  },
+  {
+   "version": "1.4.4",
+   "url": "https://hex.pm/api/packages/plug/releases/1.4.4",
+   "has_docs": true,
+   "inserted_at": "2018-01-28T10:26:20.530456Z",
+   "downloads": {
+    "all": 202950,
+    "day": 33,
+    "recent": 1085,
+    "week": 126
+   }
+  },
+  {
+   "version": "1.4.3",
+   "url": "https://hex.pm/api/packages/plug/releases/1.4.3",
+   "has_docs": true,
+   "inserted_at": "2017-07-29T17:16:03.461919Z",
+   "downloads": {
+    "all": 1700220,
+    "day": 77,
+    "recent": 18859,
+    "week": 3657
+   }
+  },
+  {
+   "version": "1.4.2",
+   "url": "https://hex.pm/api/packages/plug/releases/1.4.2",
+   "has_docs": true,
+   "inserted_at": "2017-07-27T06:57:55.883664Z",
+   "downloads": {
+    "all": 20377,
+    "day": 4,
+    "recent": 379,
+    "week": 37
+   }
+  },
+  {
+   "version": "1.4.1",
+   "url": "https://hex.pm/api/packages/plug/releases/1.4.1",
+   "has_docs": true,
+   "inserted_at": "2017-07-25T06:39:38.133004Z",
+   "downloads": {
+    "all": 12614,
+    "day": 2,
+    "recent": 302,
+    "week": 21
+   }
+  },
+  {
+   "version": "1.4.0",
+   "url": "https://hex.pm/api/packages/plug/releases/1.4.0",
+   "has_docs": true,
+   "inserted_at": "2017-07-20T08:52:44.086577Z",
+   "downloads": {
+    "all": 22143,
+    "day": 2,
+    "recent": 548,
+    "week": 19
+   }
+  },
+  {
+   "version": "1.4.0-rc.0",
+   "url": "https://hex.pm/api/packages/plug/releases/1.4.0-rc.0",
+   "has_docs": true,
+   "inserted_at": "2017-07-14T12:14:08.593455Z",
+   "downloads": {
+    "all": 1198,
+    "day": 2,
+    "recent": 192,
+    "week": 5
+   }
+  },
+  {
+   "version": "1.3.6",
+   "url": "https://hex.pm/api/packages/plug/releases/1.3.6",
+   "has_docs": true,
+   "inserted_at": "2018-01-28T10:37:28.842156Z",
+   "downloads": {
+    "all": 455492,
+    "day": 22,
+    "recent": 15796,
+    "week": 3461
+   }
+  },
+  {
+   "version": "1.3.5",
+   "url": "https://hex.pm/api/packages/plug/releases/1.3.5",
+   "has_docs": true,
+   "inserted_at": "2017-04-17T10:21:43.606910Z",
+   "downloads": {
+    "all": 924052,
+    "day": 17,
+    "recent": 4148,
+    "week": 423
+   }
+  },
+  {
+   "version": "1.3.4",
+   "url": "https://hex.pm/api/packages/plug/releases/1.3.4",
+   "has_docs": true,
+   "inserted_at": "2017-03-16T18:18:46.838440Z",
+   "downloads": {
+    "all": 270940,
+    "day": 9,
+    "recent": 4064,
+    "week": 490
+   }
+  },
+  {
+   "version": "1.3.3",
+   "url": "https://hex.pm/api/packages/plug/releases/1.3.3",
+   "has_docs": true,
+   "inserted_at": "2017-03-06T13:39:41.073241Z",
+   "downloads": {
+    "all": 191940,
+    "day": 9,
+    "recent": 4340,
+    "week": 863
+   }
+  },
+  {
+   "version": "1.3.2",
+   "url": "https://hex.pm/api/packages/plug/releases/1.3.2",
+   "has_docs": true,
+   "inserted_at": "2017-02-28T16:25:22.140894Z",
+   "downloads": {
+    "all": 148067,
+    "day": 7,
+    "recent": 2558,
+    "week": 301
+   }
+  },
+  {
+   "version": "1.3.1",
+   "url": "https://hex.pm/api/packages/plug/releases/1.3.1",
+   "has_docs": true,
+   "inserted_at": "2017-02-25T18:18:25.614246Z",
+   "downloads": {
+    "all": 18519,
+    "day": 4,
+    "recent": 509,
+    "week": 17
+   }
+  },
+  {
+   "version": "1.3.0",
+   "url": "https://hex.pm/api/packages/plug/releases/1.3.0",
+   "has_docs": true,
+   "inserted_at": "2016-11-27T16:05:36.214977Z",
+   "downloads": {
+    "all": 526989,
+    "day": 25,
+    "recent": 9530,
+    "week": 1394
+   }
+  },
+  {
+   "version": "1.2.6",
+   "url": "https://hex.pm/api/packages/plug/releases/1.2.6",
+   "has_docs": true,
+   "inserted_at": "2018-01-28T10:54:37.806010Z",
+   "downloads": {
+    "all": 63291,
+    "day": 2,
+    "recent": 292,
+    "week": 13
+   }
+  },
+  {
+   "version": "1.2.5",
+   "url": "https://hex.pm/api/packages/plug/releases/1.2.5",
+   "has_docs": true,
+   "inserted_at": "2017-04-17T10:24:23.556615Z",
+   "downloads": {
+    "all": 8913,
+    "day": 2,
+    "recent": 255,
+    "week": 11
+   }
+  },
+  {
+   "version": "1.2.4",
+   "url": "https://hex.pm/api/packages/plug/releases/1.2.4",
+   "has_docs": true,
+   "inserted_at": "2017-03-06T13:42:10.193490Z",
+   "downloads": {
+    "all": 3659,
+    "day": 2,
+    "recent": 231,
+    "week": 5
+   }
+  },
+  {
+   "version": "1.2.3",
+   "url": "https://hex.pm/api/packages/plug/releases/1.2.3",
+   "has_docs": true,
+   "inserted_at": "2017-02-28T16:39:13.889435Z",
+   "downloads": {
+    "all": 1524,
+    "day": 2,
+    "recent": 252,
+    "week": 7
+   }
+  },
+  {
+   "version": "1.2.2",
+   "url": "https://hex.pm/api/packages/plug/releases/1.2.2",
+   "has_docs": true,
+   "inserted_at": "2016-10-04T17:52:50.139790Z",
+   "downloads": {
+    "all": 284841,
+    "day": 3,
+    "recent": 2257,
+    "week": 203
+   }
+  },
+  {
+   "version": "1.2.1",
+   "url": "https://hex.pm/api/packages/plug/releases/1.2.1",
+   "has_docs": true,
+   "inserted_at": "2016-09-29T08:44:52.952318Z",
+   "downloads": {
+    "all": 23880,
+    "day": 2,
+    "recent": 336,
+    "week": 20
+   }
+  },
+  {
+   "version": "1.2.0",
+   "url": "https://hex.pm/api/packages/plug/releases/1.2.0",
+   "has_docs": true,
+   "inserted_at": "2016-08-09T15:35:15.884129Z",
+   "downloads": {
+    "all": 338441,
+    "day": 22,
+    "recent": 6018,
+    "week": 1232
+   }
+  },
+  {
+   "version": "1.2.0-rc.0",
+   "url": "https://hex.pm/api/packages/plug/releases/1.2.0-rc.0",
+   "has_docs": true,
+   "inserted_at": "2016-07-13T10:09:53.551108Z",
+   "downloads": {
+    "all": 8419,
+    "day": 2,
+    "recent": 218,
+    "week": 12
+   }
+  },
+  {
+   "version": "1.1.9",
+   "url": "https://hex.pm/api/packages/plug/releases/1.1.9",
+   "has_docs": true,
+   "inserted_at": "2017-04-17T10:26:57.309146Z",
+   "downloads": {
+    "all": 7402,
+    "day": 4,
+    "recent": 313,
+    "week": 11
+   }
+  },
+  {
+   "version": "1.1.8",
+   "url": "https://hex.pm/api/packages/plug/releases/1.1.8",
+   "has_docs": true,
+   "inserted_at": "2017-03-06T13:43:52.919335Z",
+   "downloads": {
+    "all": 2123,
+    "day": 2,
+    "recent": 220,
+    "week": 6
+   }
+  },
+  {
+   "version": "1.1.7",
+   "url": "https://hex.pm/api/packages/plug/releases/1.1.7",
+   "has_docs": true,
+   "inserted_at": "2017-02-28T16:36:38.277422Z",
+   "downloads": {
+    "all": 1314,
+    "day": 2,
+    "recent": 222,
+    "week": 7
+   }
+  },
+  {
+   "version": "1.1.6",
+   "url": "https://hex.pm/api/packages/plug/releases/1.1.6",
+   "has_docs": true,
+   "inserted_at": "2016-06-16T14:01:38.059383Z",
+   "downloads": {
+    "all": 358868,
+    "day": 3,
+    "recent": 2904,
+    "week": 202
+   }
+  },
+  {
+   "version": "1.1.5",
+   "url": "https://hex.pm/api/packages/plug/releases/1.1.5",
+   "has_docs": true,
+   "inserted_at": "2016-05-29T14:38:59.642228Z",
+   "downloads": {
+    "all": 75027,
+    "day": 13,
+    "recent": 613,
+    "week": 174
+   }
+  },
+  {
+   "version": "1.1.4",
+   "url": "https://hex.pm/api/packages/plug/releases/1.1.4",
+   "has_docs": true,
+   "inserted_at": "2016-04-21T11:26:41.152758Z",
+   "downloads": {
+    "all": 139841,
+    "day": 4,
+    "recent": 1174,
+    "week": 175
+   }
+  },
+  {
+   "version": "1.1.3",
+   "url": "https://hex.pm/api/packages/plug/releases/1.1.3",
+   "has_docs": true,
+   "inserted_at": "2016-03-29T19:55:38.738542Z",
+   "downloads": {
+    "all": 105190,
+    "day": 3,
+    "recent": 570,
+    "week": 47
+   }
+  },
+  {
+   "version": "1.1.2",
+   "url": "https://hex.pm/api/packages/plug/releases/1.1.2",
+   "has_docs": true,
+   "inserted_at": "2016-02-23T09:17:25.218177Z",
+   "downloads": {
+    "all": 147127,
+    "day": 2,
+    "recent": 723,
+    "week": 42
+   }
+  },
+  {
+   "version": "1.1.1",
+   "url": "https://hex.pm/api/packages/plug/releases/1.1.1",
+   "has_docs": true,
+   "inserted_at": "2016-02-13T16:52:18.620480Z",
+   "downloads": {
+    "all": 44066,
+    "day": 7,
+    "recent": 493,
+    "week": 57
+   }
+  },
+  {
+   "version": "1.1.0",
+   "url": "https://hex.pm/api/packages/plug/releases/1.1.0",
+   "has_docs": true,
+   "inserted_at": "2016-01-11T23:15:21.205189Z",
+   "downloads": {
+    "all": 571267,
+    "day": 105,
+    "recent": 41365,
+    "week": 3923
+   }
+  },
+  {
+   "version": "1.0.6",
+   "url": "https://hex.pm/api/packages/plug/releases/1.0.6",
+   "has_docs": true,
+   "inserted_at": "2017-04-17T10:30:24.466756Z",
+   "downloads": {
+    "all": 12844,
+    "day": 5,
+    "recent": 540,
+    "week": 13
+   }
+  },
+  {
+   "version": "1.0.5",
+   "url": "https://hex.pm/api/packages/plug/releases/1.0.5",
+   "has_docs": true,
+   "inserted_at": "2017-03-06T13:46:22.475087Z",
+   "downloads": {
+    "all": 2396,
+    "day": 2,
+    "recent": 236,
+    "week": 11
+   }
+  },
+  {
+   "version": "1.0.4",
+   "url": "https://hex.pm/api/packages/plug/releases/1.0.4",
+   "has_docs": true,
+   "inserted_at": "2017-02-28T16:32:31.110072Z",
+   "downloads": {
+    "all": 1270,
+    "day": 2,
+    "recent": 239,
+    "week": 10
+   }
+  },
+  {
+   "version": "1.0.3",
+   "url": "https://hex.pm/api/packages/plug/releases/1.0.3",
+   "has_docs": true,
+   "inserted_at": "2015-11-26T17:59:22.681813Z",
+   "downloads": {
+    "all": 141372,
+    "day": 14,
+    "recent": 2061,
+    "week": 161
+   }
+  },
+  {
+   "version": "1.0.2",
+   "url": "https://hex.pm/api/packages/plug/releases/1.0.2",
+   "has_docs": true,
+   "inserted_at": "2015-09-18T14:58:27.623652Z",
+   "downloads": {
+    "all": 139535,
+    "day": 2,
+    "recent": 750,
+    "week": 122
+   }
+  },
+  {
+   "version": "1.0.1",
+   "url": "https://hex.pm/api/packages/plug/releases/1.0.1",
+   "has_docs": true,
+   "inserted_at": "2015-09-15T14:12:10.139613Z",
+   "downloads": {
+    "all": 8218,
+    "day": 2,
+    "recent": 230,
+    "week": 7
+   }
+  },
+  {
+   "version": "1.0.0",
+   "url": "https://hex.pm/api/packages/plug/releases/1.0.0",
+   "has_docs": true,
+   "inserted_at": "2015-08-15T10:51:03.878804Z",
+   "downloads": {
+    "all": 57224,
+    "day": 69,
+    "recent": 1122,
+    "week": 313
+   }
+  },
+  {
+   "version": "0.14.0",
+   "url": "https://hex.pm/api/packages/plug/releases/0.14.0",
+   "has_docs": true,
+   "inserted_at": "2015-07-29T07:03:28.651208Z",
+   "downloads": {
+    "all": 48750,
+    "day": 5,
+    "recent": 405,
+    "week": 47
+   }
+  },
+  {
+   "version": "0.13.1",
+   "url": "https://hex.pm/api/packages/plug/releases/0.13.1",
+   "has_docs": true,
+   "inserted_at": "2015-07-26T21:10:03.111809Z",
+   "downloads": {
+    "all": 11978,
+    "day": 2,
+    "recent": 254,
+    "week": 12
+   }
+  },
+  {
+   "version": "0.13.0",
+   "url": "https://hex.pm/api/packages/plug/releases/0.13.0",
+   "has_docs": true,
+   "inserted_at": "2015-06-04T15:57:48.887910Z",
+   "downloads": {
+    "all": 40353,
+    "day": 2,
+    "recent": 422,
+    "week": 26
+   }
+  },
+  {
+   "version": "0.12.2",
+   "url": "https://hex.pm/api/packages/plug/releases/0.12.2",
+   "has_docs": true,
+   "inserted_at": "2015-05-03T11:57:42.080718Z",
+   "downloads": {
+    "all": 24824,
+    "day": 22,
+    "recent": 405,
+    "week": 97
+   }
+  },
+  {
+   "version": "0.12.1",
+   "url": "https://hex.pm/api/packages/plug/releases/0.12.1",
+   "has_docs": true,
+   "inserted_at": "2015-04-21T08:51:21.764671Z",
+   "downloads": {
+    "all": 4022,
+    "day": 2,
+    "recent": 211,
+    "week": 8
+   }
+  },
+  {
+   "version": "0.12.0",
+   "url": "https://hex.pm/api/packages/plug/releases/0.12.0",
+   "has_docs": true,
+   "inserted_at": "2015-04-15T09:19:30.000000Z",
+   "downloads": {
+    "all": 4815,
+    "day": 2,
+    "recent": 230,
+    "week": 5
+   }
+  },
+  {
+   "version": "0.11.3",
+   "url": "https://hex.pm/api/packages/plug/releases/0.11.3",
+   "has_docs": true,
+   "inserted_at": "2015-04-07T20:17:10.000000Z",
+   "downloads": {
+    "all": 21625,
+    "day": 6,
+    "recent": 407,
+    "week": 80
+   }
+  },
+  {
+   "version": "0.11.2",
+   "url": "https://hex.pm/api/packages/plug/releases/0.11.2",
+   "has_docs": false,
+   "inserted_at": "2015-04-07T12:16:14.000000Z",
+   "downloads": {
+    "all": 1417,
+    "day": 3,
+    "recent": 201,
+    "week": 9
+   }
+  },
+  {
+   "version": "0.11.1",
+   "url": "https://hex.pm/api/packages/plug/releases/0.11.1",
+   "has_docs": true,
+   "inserted_at": "2015-03-06T16:12:50.000000Z",
+   "downloads": {
+    "all": 12053,
+    "day": 2,
+    "recent": 254,
+    "week": 11
+   }
+  },
+  {
+   "version": "0.11.0",
+   "url": "https://hex.pm/api/packages/plug/releases/0.11.0",
+   "has_docs": true,
+   "inserted_at": "2015-02-24T20:26:36.000000Z",
+   "downloads": {
+    "all": 9740,
+    "day": 23,
+    "recent": 787,
+    "week": 294
+   }
+  },
+  {
+   "version": "0.10.0",
+   "url": "https://hex.pm/api/packages/plug/releases/0.10.0",
+   "has_docs": true,
+   "inserted_at": "2015-01-18T12:42:33.000000Z",
+   "downloads": {
+    "all": 13406,
+    "day": 2,
+    "recent": 280,
+    "week": 9
+   }
+  },
+  {
+   "version": "0.9.0",
+   "url": "https://hex.pm/api/packages/plug/releases/0.9.0",
+   "has_docs": true,
+   "inserted_at": "2014-12-10T10:09:57.000000Z",
+   "downloads": {
+    "all": 24373,
+    "day": 2,
+    "recent": 341,
+    "week": 29
+   }
+  },
+  {
+   "version": "0.8.4",
+   "url": "https://hex.pm/api/packages/plug/releases/0.8.4",
+   "has_docs": true,
+   "inserted_at": "2014-11-30T09:58:06.000000Z",
+   "downloads": {
+    "all": 67008,
+    "day": 2,
+    "recent": 251,
+    "week": 20
+   }
+  },
+  {
+   "version": "0.8.3",
+   "url": "https://hex.pm/api/packages/plug/releases/0.8.3",
+   "has_docs": true,
+   "inserted_at": "2014-11-28T16:53:23.000000Z",
+   "downloads": {
+    "all": 1697,
+    "day": 2,
+    "recent": 202,
+    "week": 6
+   }
+  },
+  {
+   "version": "0.8.2",
+   "url": "https://hex.pm/api/packages/plug/releases/0.8.2",
+   "has_docs": true,
+   "inserted_at": "2014-10-29T14:23:38.000000Z",
+   "downloads": {
+    "all": 6116,
+    "day": 12,
+    "recent": 245,
+    "week": 26
+   }
+  },
+  {
+   "version": "0.8.1",
+   "url": "https://hex.pm/api/packages/plug/releases/0.8.1",
+   "has_docs": true,
+   "inserted_at": "2014-10-06T09:22:24.000000Z",
+   "downloads": {
+    "all": 6989,
+    "day": 2,
+    "recent": 299,
+    "week": 7
+   }
+  },
+  {
+   "version": "0.8.0",
+   "url": "https://hex.pm/api/packages/plug/releases/0.8.0",
+   "has_docs": false,
+   "inserted_at": "2014-09-21T18:51:43.000000Z",
+   "downloads": {
+    "all": 2196,
+    "day": 2,
+    "recent": 241,
+    "week": 23
+   }
+  },
+  {
+   "version": "0.7.0",
+   "url": "https://hex.pm/api/packages/plug/releases/0.7.0",
+   "has_docs": false,
+   "inserted_at": "2014-08-30T17:48:51.000000Z",
+   "downloads": {
+    "all": 8462,
+    "day": 2,
+    "recent": 284,
+    "week": 21
+   }
+  },
+  {
+   "version": "0.6.0",
+   "url": "https://hex.pm/api/packages/plug/releases/0.6.0",
+   "has_docs": false,
+   "inserted_at": "2014-08-17T19:53:26.000000Z",
+   "downloads": {
+    "all": 3014,
+    "day": 2,
+    "recent": 219,
+    "week": 8
+   }
+  },
+  {
+   "version": "0.5.3",
+   "url": "https://hex.pm/api/packages/plug/releases/0.5.3",
+   "has_docs": false,
+   "inserted_at": "2014-08-01T16:16:26.000000Z",
+   "downloads": {
+    "all": 4287,
+    "day": 2,
+    "recent": 236,
+    "week": 9
+   }
+  },
+  {
+   "version": "0.5.2",
+   "url": "https://hex.pm/api/packages/plug/releases/0.5.2",
+   "has_docs": false,
+   "inserted_at": "2014-07-20T13:49:57.000000Z",
+   "downloads": {
+    "all": 1886,
+    "day": 2,
+    "recent": 213,
+    "week": 8
+   }
+  },
+  {
+   "version": "0.5.1",
+   "url": "https://hex.pm/api/packages/plug/releases/0.5.1",
+   "has_docs": false,
+   "inserted_at": "2014-06-30T07:51:31.000000Z",
+   "downloads": {
+    "all": 3969,
+    "day": 2,
+    "recent": 220,
+    "week": 7
+   }
+  },
+  {
+   "version": "0.5.0",
+   "url": "https://hex.pm/api/packages/plug/releases/0.5.0",
+   "has_docs": false,
+   "inserted_at": "2014-06-16T09:53:41.000000Z",
+   "downloads": {
+    "all": 1839,
+    "day": 2,
+    "recent": 236,
+    "week": 13
+   }
+  },
+  {
+   "version": "0.4.4",
+   "url": "https://hex.pm/api/packages/plug/releases/0.4.4",
+   "has_docs": false,
+   "inserted_at": "2014-05-24T12:08:52.000000Z",
+   "downloads": {
+    "all": 1663,
+    "day": 2,
+    "recent": 219,
+    "week": 7
+   }
+  },
+  {
+   "version": "0.4.3",
+   "url": "https://hex.pm/api/packages/plug/releases/0.4.3",
+   "has_docs": false,
+   "inserted_at": "2014-05-11T13:01:43.000000Z",
+   "downloads": {
+    "all": 2045,
+    "day": 2,
+    "recent": 215,
+    "week": 9
+   }
+  },
+  {
+   "version": "0.4.2",
+   "url": "https://hex.pm/api/packages/plug/releases/0.4.2",
+   "has_docs": false,
+   "inserted_at": "2014-04-27T09:03:58.000000Z",
+   "downloads": {
+    "all": 1660,
+    "day": 3,
+    "recent": 241,
+    "week": 17
+   }
+  },
+  {
+   "version": "0.4.1",
+   "url": "https://hex.pm/api/packages/plug/releases/0.4.1",
+   "has_docs": false,
+   "inserted_at": "2014-04-23T18:58:54.000000Z",
+   "downloads": {
+    "all": 1389,
+    "day": 4,
+    "recent": 293,
+    "week": 29
+   }
+  }
+ ],
+ "retirements": {
+  "1.13.0": {
+   "message": "Package has an incompatible breaking change",
+   "reason": "invalid"
+  },
+  "1.13.1": {
+   "message": "Package has an incompatible breaking change",
+   "reason": "invalid"
+  },
+  "1.20.0": {
+   "message": "Accidental breaking change on Plug.Conn.inform",
+   "reason": "invalid"
+  },
+  "1.20.1": {
+   "message": "Accidental breaking change on Plug.Conn.upgrade",
+   "reason": "invalid"
+  }
+ },
+ "downloads": {
+  "all": 175089281,
+  "day": 97736,
+  "recent": 9546523,
+  "week": 847678
+ },
+ "latest_version": "1.21.0"
+}

@@ -1,0 +1,31 @@
+{
+ "version": "1.19.1",
+ "checksum": "560a0017a8f6d5d30146916862aaf9300b7280063651dd7e532b8be168511e62",
+ "inserted_at": "2025-12-09T07:32:52.189200Z",
+ "downloads": 4377586,
+ "retirement": null,
+ "requirements": {
+  "mime": {
+   "app": "mime",
+   "optional": false,
+   "requirement": "~> 1.0 or ~> 2.0"
+  },
+  "plug_crypto": {
+   "app": "plug_crypto",
+   "optional": false,
+   "requirement": "~> 1.1.1 or ~> 1.2 or ~> 2.0"
+  },
+  "telemetry": {
+   "app": "telemetry",
+   "optional": false,
+   "requirement": "~> 0.4.3 or ~> 1.0"
+  }
+ },
+ "meta": {
+  "elixir": "~> 1.14",
+  "app": "plug",
+  "build_tools": [
+   "mix"
+  ]
+ }
+}
