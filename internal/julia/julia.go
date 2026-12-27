@@ -227,16 +227,30 @@ func (r *Registry) FetchDependencies(ctx context.Context, name, version string) 
 		return nil, err
 	}
 
-	depsByVersion := parseDepsToml(string(body))
+	sections, err := parseDepsToml(string(body))
+	if err != nil {
+		return nil, fmt.Errorf("reading Deps.toml of %s: %w", name, err)
+	}
 
-	// Get dependencies for the specific version
+	v, err := parseVersion(version)
+	if err != nil {
+		return nil, err
+	}
+
+	// A version gets the dependencies of every section whose range has it:
+	// [1] has the ones that all 1.x releases need and ["0.21 - 1"] those of
+	// every release from 0.21 on.
+	seen := make(map[string]bool)
 	var deps []core.Dependency
-	if verDeps, ok := depsByVersion[version]; ok {
-		for depName := range verDeps {
-			deps = append(deps, core.Dependency{
-				Name:  depName,
-				Scope: core.Runtime,
-			})
+	for _, section := range sections {
+		if !section.versions.contains(v) {
+			continue
+		}
+		for _, depName := range section.deps {
+			if !seen[depName] {
+				seen[depName] = true
+				deps = append(deps, core.Dependency{Name: depName, Scope: core.Runtime})
+			}
 		}
 	}
 
@@ -248,18 +262,25 @@ func (r *Registry) FetchDependencies(ctx context.Context, name, version string) 
 	return deps, nil
 }
 
-// parseDepsToml parses Julia's Deps.toml format
-// Format:
-// ["1.0"]
-// PackageA = "uuid-a"
-// PackageB = "uuid-b"
-// ["1.1-2.0"]
-// PackageA = "uuid-a"
-func parseDepsToml(content string) map[string]map[string]string {
-	deps := make(map[string]map[string]string)
-	scanner := bufio.NewScanner(strings.NewReader(content))
+// depsSection is a table of Deps.toml, the packages that the versions in its
+// header need.
+type depsSection struct {
+	versions versionRange
+	deps     []string
+}
 
-	var currentVersions []string
+// parseDepsToml parses Julia's Deps.toml format. The header of each table is a
+// range of versions, in the notation of Pkg:
+//
+//	[0]
+//	Mmap = "uuid-mmap"
+//	["0 - 0.20.0"]
+//	Sockets = "uuid-sockets"
+//	["0.21 - 1"]
+//	Parsers = "uuid-parsers"
+func parseDepsToml(content string) ([]depsSection, error) {
+	var sections []depsSection
+	scanner := bufio.NewScanner(strings.NewReader(content))
 
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
@@ -267,48 +288,27 @@ func parseDepsToml(content string) map[string]map[string]string {
 			continue
 		}
 
-		// Check for version section header: ["1.0"] or ["1.0-2.0"]
+		// Check for version section header: ["1.0"] or ["1.0 - 2.0"]
 		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
-			versionRange := strings.Trim(line, "[]\"")
-			currentVersions = expandVersionRange(versionRange)
-			// Initialize maps for all versions in range
-			for _, v := range currentVersions {
-				if deps[v] == nil {
-					deps[v] = make(map[string]string)
-				}
+			versions, err := parseVersionRange(strings.Trim(line, "[]\" "))
+			if err != nil {
+				return nil, err
 			}
+			sections = append(sections, depsSection{versions: versions})
 			continue
 		}
 
 		// Parse dependency: PackageName = "uuid"
-		parts := strings.SplitN(line, "=", 2) //nolint:mnd // key=value split
-		if len(parts) != 2 {                  //nolint:mnd
+		parts := strings.SplitN(line, "=", 2)      //nolint:mnd // key=value split
+		if len(parts) != 2 || len(sections) == 0 { //nolint:mnd
 			continue
 		}
 
-		depName := strings.TrimSpace(parts[0])
-		uuid := strings.Trim(strings.TrimSpace(parts[1]), "\"")
-
-		// Add dependency to all current versions
-		for _, v := range currentVersions {
-			if deps[v] != nil {
-				deps[v][depName] = uuid
-			}
-		}
+		current := &sections[len(sections)-1]
+		current.deps = append(current.deps, strings.TrimSpace(parts[0]))
 	}
 
-	return deps
-}
-
-// expandVersionRange expands a version range like "1.0-2.0" or just "1.0"
-// For simplicity, we return it as-is since Julia uses semver ranges in section headers
-func expandVersionRange(versionRange string) []string {
-	// Handle ranges like "1.0-2.0" - we'll store under both endpoints
-	parts := strings.Split(versionRange, "-")
-	if len(parts) == 2 { //nolint:mnd // range has start-end
-		return parts
-	}
-	return []string{versionRange}
+	return sections, scanner.Err()
 }
 
 func (r *Registry) FetchMaintainers(ctx context.Context, name string) ([]core.Maintainer, error) {

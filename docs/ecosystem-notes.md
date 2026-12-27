@@ -183,6 +183,8 @@ Description: A system for 'declaratively' creating graphics,
 - `Versions.toml` - version → git-tree-sha1
 - `Deps.toml` - version → dependencies
 
+**Dependencies:** The header of each table of `Deps.toml` is a range of versions as Pkg.jl writes them: `[1]` is every 1.x release, `["0.21 - 1"]` is 0.21.0 up to the end of 1.x, `["1.4 - 1.5"]` is 1.4.0 up to the end of 1.5.x and `["0.19.1 - 1"]` starts at 0.19.1. A version has the dependencies of every table whose range has it, so JSON 1.14.0 gets the packages of `[1]`, `["0 - 1"]` and `["0.21 - 1"]`. A bound with fewer than three numbers is a prefix. The matching follows `VersionRange` in `src/Versions.jl` of Pkg.jl.
+
 ## Elm
 
 **API:** `https://package.elm-lang.org/packages/{author}/{name}/releases.json`
