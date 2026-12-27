@@ -10,6 +10,7 @@ import (
 
 	"github.com/git-pkgs/registries/internal/core"
 	"github.com/git-pkgs/registries/internal/urlparser"
+	"github.com/git-pkgs/vers"
 )
 
 const (
@@ -49,69 +50,116 @@ func (r *Registry) URLs() core.URLBuilder { //nolint:ireturn
 	return r.urls
 }
 
-type packageResponse struct {
+// infoResponse is what /api/packages/{name}/info returns. The description,
+// homepage and license belong to each version, and the repository is an object.
+type infoResponse struct {
 	Name             string        `json:"name"`
-	Description      string        `json:"description"`
-	Homepage         string        `json:"homepage"`
-	Repository       string        `json:"repository"`
+	Owner            string        `json:"owner"`
 	DocumentationURL string        `json:"documentationURL"`
 	Categories       []string      `json:"categories"`
+	Repository       repository    `json:"repository"`
 	Versions         []versionInfo `json:"versions"`
-	Owner            string        `json:"owner"`
+}
+
+type repository struct {
+	Kind    string `json:"kind"`
+	Owner   string `json:"owner"`
+	Project string `json:"project"`
 }
 
 type versionInfo struct {
 	Version      string                 `json:"version"`
 	Date         string                 `json:"date"`
 	License      string                 `json:"license"`
+	Description  string                 `json:"description"`
+	Homepage     string                 `json:"homepage"`
 	Dependencies map[string]interface{} `json:"dependencies"`
 }
 
-func (r *Registry) FetchPackage(ctx context.Context, name string) (*core.Package, error) {
-	url := fmt.Sprintf("%s/api/packages/%s", r.baseURL, name)
+var forgeHosts = map[string]string{
+	"github":    "github.com",
+	"gitlab":    "gitlab.com",
+	"bitbucket": "bitbucket.org",
+	"forgejo":   "codeberg.org",
+}
 
-	var resp packageResponse
+func (r repository) url() string {
+	host, ok := forgeHosts[r.Kind]
+	if !ok || r.Owner == "" || r.Project == "" {
+		return ""
+	}
+	return "https://" + host + "/" + r.Owner + "/" + r.Project
+}
+
+func (r *Registry) fetchInfo(ctx context.Context, name, version string) (*infoResponse, error) {
+	url := fmt.Sprintf("%s/api/packages/%s/info", r.baseURL, name)
+
+	var resp infoResponse
 	if err := r.client.GetJSON(ctx, url, &resp); err != nil {
 		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
-			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name}
+			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name, Version: version}
 		}
 		return nil, err
 	}
+	return &resp, nil
+}
 
-	// Get license from latest version
-	var license string
-	if len(resp.Versions) > 0 {
-		license = resp.Versions[0].License
+// isBranch reports whether a version names a branch, such as ~master.
+func isBranch(version string) bool {
+	return strings.HasPrefix(version, "~")
+}
+
+// latest returns the newest release, which is the one that describes the
+// package. Branches are only used when there is no release.
+func (resp *infoResponse) latest() *versionInfo {
+	var best *versionInfo
+	for i := range resp.Versions {
+		v := &resp.Versions[i]
+		if isBranch(v.Version) {
+			continue
+		}
+		if best == nil || vers.Compare(v.Version, best.Version) > 0 {
+			best = v
+		}
+	}
+	if best == nil && len(resp.Versions) > 0 {
+		best = &resp.Versions[len(resp.Versions)-1]
+	}
+	return best
+}
+
+func (r *Registry) FetchPackage(ctx context.Context, name string) (*core.Package, error) {
+	resp, err := r.fetchInfo(ctx, name, "")
+	if err != nil {
+		return nil, err
 	}
 
-	// Extract repository URL
-	repository := urlparser.Parse(resp.Repository)
-	if repository == "" {
-		repository = urlparser.CanonicalURL(resp.Homepage)
-	}
-
-	return &core.Package{
-		Name:        resp.Name,
-		Description: resp.Description,
-		Homepage:    resp.Homepage,
-		Repository:  repository,
-		Licenses:    license,
-		Keywords:    resp.Categories,
+	pkg := &core.Package{
+		Name:     resp.Name,
+		Keywords: resp.Categories,
 		Metadata: map[string]any{
 			"owner":             resp.Owner,
 			"documentation_url": resp.DocumentationURL,
 		},
-	}, nil
+	}
+	latest := resp.latest()
+	if latest != nil {
+		pkg.Description = latest.Description
+		pkg.Homepage = latest.Homepage
+		pkg.Licenses = latest.License
+		pkg.LatestVersion = latest.Version
+	}
+
+	pkg.Repository = resp.Repository.url()
+	if pkg.Repository == "" {
+		pkg.Repository = urlparser.CanonicalURL(pkg.Homepage)
+	}
+	return pkg, nil
 }
 
 func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Version, error) {
-	url := fmt.Sprintf("%s/api/packages/%s", r.baseURL, name)
-
-	var resp packageResponse
-	if err := r.client.GetJSON(ctx, url, &resp); err != nil {
-		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
-			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name}
-		}
+	resp, err := r.fetchInfo(ctx, name, "")
+	if err != nil {
 		return nil, err
 	}
 
@@ -137,13 +185,8 @@ func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Versi
 }
 
 func (r *Registry) FetchDependencies(ctx context.Context, name, version string) ([]core.Dependency, error) {
-	url := fmt.Sprintf("%s/api/packages/%s", r.baseURL, name)
-
-	var resp packageResponse
-	if err := r.client.GetJSON(ctx, url, &resp); err != nil {
-		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
-			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name, Version: version}
-		}
+	resp, err := r.fetchInfo(ctx, name, version)
+	if err != nil {
 		return nil, err
 	}
 
@@ -163,6 +206,7 @@ func (r *Registry) FetchDependencies(ctx context.Context, name, version string) 
 	var deps []core.Dependency
 	for depName, constraint := range targetVersion.Dependencies {
 		var requirements string
+		var optional bool
 		switch c := constraint.(type) {
 		case string:
 			requirements = c
@@ -171,12 +215,14 @@ func (r *Registry) FetchDependencies(ctx context.Context, name, version string) 
 			if v, ok := c["version"].(string); ok {
 				requirements = v
 			}
+			optional, _ = c["optional"].(bool)
 		}
 
 		deps = append(deps, core.Dependency{
 			Name:         depName,
 			Requirements: requirements,
 			Scope:        core.Runtime,
+			Optional:     optional,
 		})
 	}
 
@@ -189,13 +235,8 @@ func (r *Registry) FetchDependencies(ctx context.Context, name, version string) 
 }
 
 func (r *Registry) FetchMaintainers(ctx context.Context, name string) ([]core.Maintainer, error) {
-	url := fmt.Sprintf("%s/api/packages/%s", r.baseURL, name)
-
-	var resp packageResponse
-	if err := r.client.GetJSON(ctx, url, &resp); err != nil {
-		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
-			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name}
-		}
+	resp, err := r.fetchInfo(ctx, name, "")
+	if err != nil {
 		return nil, err
 	}
 
