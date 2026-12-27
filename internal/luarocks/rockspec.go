@@ -24,6 +24,7 @@ type rockspecDescription struct {
 	Homepage   string
 	License    string
 	Maintainer string
+	Labels     []string
 }
 
 // parseRockspec reads the data fields of a rockspec without running it. A
@@ -35,8 +36,11 @@ func parseRockspec(src string) *rockspec {
 	fields := make(map[string]any)
 
 	braces, blocks := 0, 0
+	prev := ""
 	for {
 		tok := l.next()
+		before := prev
+		prev = tok.text
 		switch {
 		case tok.kind == tokEOF:
 			return buildRockspec(fields)
@@ -48,7 +52,7 @@ func parseRockspec(src string) *rockspec {
 			blocks++
 		case tok.kind == tokIdent && (tok.text == "end" || tok.text == "until"):
 			blocks--
-		case tok.kind == tokIdent && braces == 0 && blocks == 0:
+		case tok.kind == tokIdent && braces == 0 && blocks == 0 && !notAField(before):
 			name := tok.text
 			save := l.pos
 			if eq := l.next(); eq.kind != tokSymbol || eq.text != "=" {
@@ -57,14 +61,27 @@ func parseRockspec(src string) *rockspec {
 			}
 			valueStart := l.pos
 			value, ok := l.parseValue()
+			if l.failed {
+				return buildRockspec(fields)
+			}
 			if ok && !l.continuesExpression() {
 				fields[name] = value
+				prev = ""
 				continue
 			}
 			delete(fields, name) // a later assignment that is computed replaces it
 			l.pos = valueStart
 		}
 	}
+}
+
+// notAField reports whether an identifier after this token is not a field of the rockspec.
+func notAField(before string) bool {
+	switch before {
+	case "local", "for", ".", ":":
+		return true
+	}
+	return false
 }
 
 // isBlockOpener reports whether a keyword opens a block that a later end closes.
@@ -93,6 +110,13 @@ func buildRockspec(fields map[string]any) *rockspec {
 			License:    desc.str("license"),
 			Maintainer: desc.str("maintainer"),
 		}
+		if labels, ok := desc.fields["labels"].(*luaTable); ok {
+			for _, item := range labels.list {
+				if s, ok := item.(string); ok {
+					r.Description.Labels = append(r.Description.Labels, s)
+				}
+			}
+		}
 	}
 	if deps, ok := fields["dependencies"].(*luaTable); ok {
 		for _, item := range deps.list {
@@ -104,7 +128,6 @@ func buildRockspec(fields map[string]any) *rockspec {
 	return r
 }
 
-// luaTable is a table constructor read as data.
 type luaTable struct {
 	list   []any
 	fields map[string]any
@@ -130,10 +153,14 @@ type token struct {
 	text string
 }
 
-// luaScanner is a minimal Lua lexer.
+// maxTableDepth is how deep a table can nest before the rest is unreadable, as in Lua.
+const maxTableDepth = 200
+
 type luaScanner struct {
-	src string
-	pos int
+	src    string
+	pos    int
+	depth  int
+	failed bool // the source nests too deep or ends inside a table
 }
 
 func (l *luaScanner) skipSpace() {
@@ -232,7 +259,6 @@ func (l *luaScanner) next() token {
 	return token{kind: tokSymbol, text: string(c)}
 }
 
-// readQuoted reads a quoted string, whose opening quote is at the position.
 func (l *luaScanner) readQuoted(quote byte) string {
 	l.pos++
 	var b strings.Builder
@@ -255,7 +281,6 @@ func (l *luaScanner) readQuoted(quote byte) string {
 	return b.String()
 }
 
-// readEscape reads the escape sequence after a backslash.
 func (l *luaScanner) readEscape(b *strings.Builder) {
 	c := l.src[l.pos]
 	l.pos++
@@ -370,12 +395,19 @@ func (l *luaScanner) parseValue() (any, bool) {
 // entry that is not plain data, such as a call or a concatenation, is left out
 // and the rest of the table is still read.
 func (l *luaScanner) parseTable() (*luaTable, bool) {
+	l.depth++
+	defer func() { l.depth-- }()
+	if l.depth > maxTableDepth {
+		l.failed = true
+		return nil, false
+	}
 	t := &luaTable{fields: make(map[string]any)}
 	for {
 		save := l.pos
 		tok := l.next()
 		switch {
 		case tok.kind == tokEOF:
+			l.failed = true
 			return nil, false
 		case tok.kind == tokSymbol && tok.text == "}":
 			return t, true
@@ -405,11 +437,15 @@ func (l *luaScanner) parseTable() (*luaTable, bool) {
 			}
 			continue
 		}
+		if l.failed {
+			return nil, false
+		}
 		if key != "" {
 			delete(t.fields, key)
 		}
 		l.pos = entryStart
 		if !l.skipEntry() {
+			l.failed = true
 			return nil, false
 		}
 	}

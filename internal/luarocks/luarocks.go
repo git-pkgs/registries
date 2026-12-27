@@ -110,7 +110,6 @@ func (r *Registry) packageIndex(ctx context.Context) (map[string][]string, error
 	return index, nil
 }
 
-// fetchRockspec downloads and reads the rockspec of one version.
 func (r *Registry) fetchRockspec(ctx context.Context, key, version string) (*rockspec, error) {
 	body, err := r.client.GetBody(ctx, fmt.Sprintf("%s/%s-%s.rockspec", r.baseURL, key, version))
 	if err != nil {
@@ -130,11 +129,27 @@ func repositoryOf(spec *rockspec) string {
 		if !isRepositoryURL(candidate) {
 			continue
 		}
+		candidate = strings.TrimPrefix(strings.TrimPrefix(candidate, "git+"), "hg+")
 		if repository := urlparser.Parse(candidate); repository != "" {
 			return repository
 		}
 	}
 	return ""
+}
+
+// parseMaintainer reads "Name <email>", or a bare address, from a rockspec maintainer.
+func parseMaintainer(value string) core.Maintainer {
+	value = strings.TrimSpace(value)
+	if open := strings.LastIndex(value, "<"); open >= 0 && strings.HasSuffix(value, ">") {
+		email := value[open+1 : len(value)-1]
+		if strings.Contains(email, "@") && !strings.ContainsAny(email, "<> ") {
+			return core.Maintainer{Name: strings.TrimSpace(value[:open]), Email: email}
+		}
+	}
+	if strings.Contains(value, "@") && !strings.ContainsAny(value, "<> ") {
+		return core.Maintainer{Email: value}
+	}
+	return core.Maintainer{Name: value}
 }
 
 func isRepositoryURL(rawURL string) bool {
@@ -143,7 +158,7 @@ func isRepositoryURL(rawURL string) bool {
 	}
 	for _, forge := range []string{"github.com/", "gitlab.com/", "bitbucket.org/", "codeberg.org/", "git.sr.ht/"} {
 		if strings.Contains(rawURL, forge) {
-			return !strings.HasSuffix(rawURL, ".tar.gz") && !strings.HasSuffix(rawURL, ".zip")
+			return true
 		}
 	}
 	return false
@@ -182,9 +197,10 @@ func (r *Registry) FetchPackage(ctx context.Context, name string) (*core.Package
 		Repository:    repositoryOf(spec),
 		Licenses:      spec.Description.License,
 		LatestVersion: latest,
+		Keywords:      spec.Description.Labels,
 	}
 	if spec.Description.Maintainer != "" {
-		pkg.Maintainers = []core.Maintainer{{Login: spec.Description.Maintainer}}
+		pkg.Maintainers = []core.Maintainer{parseMaintainer(spec.Description.Maintainer)}
 	}
 	return pkg, nil
 }
@@ -228,7 +244,6 @@ func (r *Registry) FetchDependencies(ctx context.Context, name, version string) 
 		})
 	}
 
-	// Sort for consistent output
 	sort.Slice(deps, func(i, j int) bool {
 		return deps[i].Name < deps[j].Name
 	})
@@ -261,7 +276,7 @@ func (r *Registry) FetchMaintainers(ctx context.Context, name string) ([]core.Ma
 	if spec.Description.Maintainer == "" {
 		return nil, nil
 	}
-	return []core.Maintainer{{Login: spec.Description.Maintainer}}, nil
+	return []core.Maintainer{parseMaintainer(spec.Description.Maintainer)}, nil
 }
 
 type URLs struct {

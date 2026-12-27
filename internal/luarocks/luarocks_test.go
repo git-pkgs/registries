@@ -72,7 +72,7 @@ func TestFetchPackageWithComputedRockspecFields(t *testing.T) {
 	if pkg.Name != "penlight" || pkg.LatestVersion != "1.15.0-1" || pkg.Licenses != "MIT/X11" {
 		t.Errorf("FetchPackage(penlight) = %+v", pkg)
 	}
-	if len(pkg.Maintainers) != 1 || pkg.Maintainers[0].Login != "thijs@thijsschreijer.nl" {
+	if len(pkg.Maintainers) != 1 || pkg.Maintainers[0].Email != "thijs@thijsschreijer.nl" || pkg.Maintainers[0].Login != "" {
 		t.Errorf("Maintainers = %+v", pkg.Maintainers)
 	}
 }
@@ -129,7 +129,7 @@ func TestFetchMaintainers(t *testing.T) {
 	reg := New(server.URL, core.DefaultClient())
 
 	maintainers, err := reg.FetchMaintainers(context.Background(), "penlight")
-	if err != nil || len(maintainers) != 1 || maintainers[0].Login != "thijs@thijsschreijer.nl" {
+	if err != nil || len(maintainers) != 1 || maintainers[0].Email != "thijs@thijsschreijer.nl" || maintainers[0].Login != "" {
 		t.Errorf("penlight maintainers = %+v, %v", maintainers, err)
 	}
 	maintainers, err = reg.FetchMaintainers(context.Background(), "dkjson")
@@ -232,7 +232,50 @@ func TestRepositoryFallsBackToHomepage(t *testing.T) {
 	if got := repositoryOf(spec); got != "https://github.com/o/r" {
 		t.Errorf("repositoryOf = %q, want the homepage", got)
 	}
+	for _, url := range []string{"https://github.com/o/r/archive/v1.0.tar.gz", "https://github.com/o/r/archive/v1.0.zip", "https://github.com/o/r/archive/v1.0.tar.bz2"} {
+		spec := &rockspec{Source: rockspecSource{URL: url}, Description: rockspecDescription{Homepage: "https://project.example"}}
+		if got := repositoryOf(spec); got != "https://github.com/o/r" {
+			t.Errorf("repositoryOf(%s) = %q, want the forge repository", url, got)
+		}
+	}
+	if got := repositoryOf(&rockspec{Source: rockspecSource{URL: "hg+https://bitbucket.org/o/r"}}); got != "https://bitbucket.org/o/r" {
+		t.Errorf("repositoryOf(hg+) = %q", got)
+	}
 	if got := repositoryOf(&rockspec{Source: rockspecSource{URL: "https://example.org/pkg-1.0.tar.gz"}}); got != "" {
 		t.Errorf("repositoryOf(tarball) = %q, want none", got)
+	}
+}
+
+func TestParseMaintainer(t *testing.T) {
+	tests := map[string]core.Maintainer{
+		"Gary V. Vaughan <gary@vaughan.pe>": {Name: "Gary V. Vaughan", Email: "gary@vaughan.pe"},
+		"thijs@thijsschreijer.nl":           {Email: "thijs@thijsschreijer.nl"},
+		"Just A Name":                       {Name: "Just A Name"},
+		"Name <not an address>":             {Name: "Name <not an address>"},
+	}
+	for value, want := range tests {
+		if got := parseMaintainer(value); got != want {
+			t.Errorf("parseMaintainer(%q) = %+v, want %+v", value, got, want)
+		}
+	}
+}
+
+func TestFetchPackageReadsLabelsAsKeywords(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/manifest.json":
+			_, _ = w.Write([]byte(`{"repository":{"labelled":{"1.0-1":[{"arch":"rockspec"}]}}}`))
+		case "/labelled-1.0-1.rockspec":
+			_, _ = w.Write([]byte(`package = "labelled"
+description = { summary = "A", labels = { "json", "parser" } }`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	pkg, err := New(server.URL, core.DefaultClient()).FetchPackage(context.Background(), "labelled")
+	if err != nil || !slices.Equal(pkg.Keywords, []string{"json", "parser"}) {
+		t.Errorf("FetchPackage = %+v, %v, want the labels as keywords", pkg, err)
 	}
 }

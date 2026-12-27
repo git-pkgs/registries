@@ -28,7 +28,6 @@ const developmentThreshold = 100000000
 // wordNumberScale is how much a number after a word adds to its component.
 const wordNumberScale = 100000
 
-// parsedVersion is a version split into components, and its revision.
 type parsedVersion struct {
 	components  []float64
 	revision    int

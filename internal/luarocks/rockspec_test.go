@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -84,6 +85,26 @@ version = "2.0-1"`,
 version = "1.0-1"`,
 			rockspec{Version: "1.0-1"},
 		},
+		"a local variable is not a field": {
+			`local dependencies = { "x" }
+package = "a"`,
+			rockspec{Package: "a"},
+		},
+		"a field of another table is not a field": {
+			`dependencies = { "real" }
+scratch.dependencies = { "unrelated" }
+scratch:version = "x"`,
+			rockspec{Dependencies: []string{"real"}},
+		},
+		"a loop variable is not a field": {
+			`for version = 1, 3 do end
+package = "a"`,
+			rockspec{Package: "a"},
+		},
+		"labels": {
+			`description = { summary = "A", labels = { "json", "parser" } }`,
+			rockspec{Description: rockspecDescription{Summary: "A", Labels: []string{"json", "parser"}}},
+		},
 		"an unterminated table does not hang": {
 			`package = "a"
 dependencies = { "b", `,
@@ -137,6 +158,38 @@ description = { summary = "A", ) ) ] }`,
 			select {
 			case <-done:
 			case <-time.After(2 * time.Second):
+				t.Fatal("parseRockspec did not return")
+			}
+		})
+	}
+}
+
+func TestParseRockspecLimitsNesting(t *testing.T) {
+	nested := func(depth int, closed bool) string {
+		src := "package = \"a\"\ndependencies = " + strings.Repeat("{", depth)
+		if closed {
+			src += strings.Repeat("}", depth)
+		}
+		return src + "\nversion = \"1\""
+	}
+	if got := parseRockspec(nested(maxTableDepth, true)); got.Package != "a" || got.Version != "1" {
+		t.Errorf("a table at the cap = %+v", got)
+	}
+
+	for name, src := range map[string]string{
+		"one past the cap":              nested(maxTableDepth+1, true),
+		"unclosed past the cap":         nested(maxTableDepth+1, false),
+		"unclosed and a million levels": nested(1_000_000, false),
+	} {
+		t.Run(name, func(t *testing.T) {
+			done := make(chan *rockspec, 1)
+			go func() { done <- parseRockspec(src) }()
+			select {
+			case got := <-done:
+				if got.Package != "a" || got.Version != "" {
+					t.Errorf("parseRockspec = %+v, want the fields before the table and none after", got)
+				}
+			case <-time.After(5 * time.Second):
 				t.Fatal("parseRockspec did not return")
 			}
 		})
