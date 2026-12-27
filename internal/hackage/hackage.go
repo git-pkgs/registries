@@ -86,8 +86,6 @@ type uploadInfo struct {
 }
 
 func (r *Registry) FetchPackage(ctx context.Context, name string) (*core.Package, error) {
-	// The newest version that is not deprecated, or the newest deprecated one
-	// when that is all there is
 	p, err := r.fetchPreferred(ctx, name)
 	if err != nil {
 		return nil, err
@@ -247,7 +245,7 @@ type preferredVersions struct {
 	Deprecated []string `json:"deprecated-version"`
 }
 
-// parsePreferredVersions decodes the response and sorts both lists newest first.
+// Both lists come back sorted newest first.
 func parsePreferredVersions(content []byte) (*preferredVersions, error) {
 	var p preferredVersions
 	if err := json.Unmarshal(content, &p); err != nil {
@@ -261,7 +259,6 @@ func parsePreferredVersions(content []byte) (*preferredVersions, error) {
 	return &p, nil
 }
 
-// fetchPreferred downloads the version lists of a package.
 func (r *Registry) fetchPreferred(ctx context.Context, name string) (*preferredVersions, error) {
 	url := fmt.Sprintf("%s/package/%s/preferred.json", r.baseURL, name)
 	body, err := r.client.GetBody(ctx, url)
@@ -282,7 +279,8 @@ func (r *Registry) fetchPreferred(ctx context.Context, name string) (*preferredV
 	return p, nil
 }
 
-// latest returns the newest version that is not deprecated.
+// latest returns the newest version that is not deprecated, or the newest
+// deprecated one when that is all there is.
 func latest(p *preferredVersions) string {
 	if len(p.Normal) > 0 {
 		return p.Normal[0]
