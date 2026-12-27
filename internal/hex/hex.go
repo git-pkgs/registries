@@ -49,11 +49,17 @@ func (r *Registry) URLs() core.URLBuilder { //nolint:ireturn
 }
 
 type packageResponse struct {
-	Name      string        `json:"name"`
-	Meta      metaInfo      `json:"meta"`
-	Releases  []releaseInfo `json:"releases"`
-	Downloads downloadsInfo `json:"downloads"`
-	Owners    []ownerInfo   `json:"owners"`
+	Name        string                    `json:"name"`
+	Meta        metaInfo                  `json:"meta"`
+	Releases    []releaseInfo             `json:"releases"`
+	Retirements map[string]retirementInfo `json:"retirements"`
+	Downloads   downloadsInfo             `json:"downloads"`
+	Owners      []ownerInfo               `json:"owners"`
+}
+
+type retirementInfo struct {
+	Reason  string `json:"reason"`
+	Message string `json:"message"`
 }
 
 type metaInfo struct {
@@ -63,8 +69,9 @@ type metaInfo struct {
 }
 
 type releaseInfo struct {
-	Version    string `json:"version"`
-	InsertedAt string `json:"inserted_at"`
+	Version    string        `json:"version"`
+	InsertedAt string        `json:"inserted_at"`
+	Downloads  downloadsInfo `json:"downloads"`
 }
 
 type downloadsInfo struct {
@@ -78,6 +85,7 @@ type ownerInfo struct {
 
 type versionResponse struct {
 	Version      string                     `json:"version"`
+	InsertedAt   string                     `json:"inserted_at"`
 	Checksum     string                     `json:"checksum"`
 	Downloads    int                        `json:"downloads"`
 	Retirement   map[string]interface{}     `json:"retirement"`
@@ -149,6 +157,7 @@ func (r *Registry) FetchPackage(ctx context.Context, name string) (*core.Package
 	}, nil
 }
 
+// FetchVersions lists the releases in one request. Integrity is empty because only the response for a single release has the checksum.
 func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Version, error) {
 	url := fmt.Sprintf("%s/api/packages/%s", r.baseURL, name)
 
@@ -162,50 +171,64 @@ func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Versi
 
 	versions := make([]core.Version, 0, len(resp.Releases))
 	for _, rel := range resp.Releases {
-		// Fetch detailed version info for checksum and retirement status
-		versionURL := fmt.Sprintf("%s/api/packages/%s/releases/%s", r.baseURL, name, rel.Version)
-		var versionResp versionResponse
-		if err := r.client.GetJSON(ctx, versionURL, &versionResp); err != nil {
-			// If we can't get details, still include basic info
-			var publishedAt time.Time
-			if rel.InsertedAt != "" {
-				publishedAt, _ = time.Parse(time.RFC3339, rel.InsertedAt)
-			}
-			versions = append(versions, core.Version{
-				Number:      rel.Version,
-				PublishedAt: publishedAt,
-			})
-			continue
+		var retirement *retirementInfo
+		if retired, ok := resp.Retirements[rel.Version]; ok {
+			retirement = &retired
 		}
-
-		var publishedAt time.Time
-		if rel.InsertedAt != "" {
-			publishedAt, _ = time.Parse(time.RFC3339, rel.InsertedAt)
-		}
-
-		var status core.VersionStatus
-		if versionResp.Retirement != nil {
-			status = core.StatusRetracted
-		}
-
-		var integrity string
-		if versionResp.Checksum != "" {
-			integrity = "sha256-" + versionResp.Checksum
-		}
-
-		versions = append(versions, core.Version{
-			Number:      versionResp.Version,
-			PublishedAt: publishedAt,
-			Integrity:   integrity,
-			Status:      status,
-			Metadata: map[string]any{
-				"downloads":  versionResp.Downloads,
-				"retirement": versionResp.Retirement,
-			},
-		})
+		versions = append(versions, newVersion(rel.Version, rel.InsertedAt, "", rel.Downloads.All, retirement))
 	}
 
 	return versions, nil
+}
+
+// FetchVersion retrieves one release, with its checksum as Integrity.
+func (r *Registry) FetchVersion(ctx context.Context, name, version string) (*core.Version, error) {
+	url := fmt.Sprintf("%s/api/packages/%s/releases/%s", r.baseURL, name, version)
+
+	var resp versionResponse
+	if err := r.client.GetJSON(ctx, url, &resp); err != nil {
+		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
+			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name, Version: version}
+		}
+		return nil, err
+	}
+
+	var retirement *retirementInfo
+	if resp.Retirement != nil {
+		retirement = &retirementInfo{}
+		retirement.Reason, _ = resp.Retirement["reason"].(string)
+		retirement.Message, _ = resp.Retirement["message"].(string)
+	}
+
+	v := newVersion(version, resp.InsertedAt, resp.Checksum, resp.Downloads, retirement)
+	return &v, nil
+}
+
+func newVersion(number, insertedAt, checksum string, downloads int, retirement *retirementInfo) core.Version {
+	var publishedAt time.Time
+	if insertedAt != "" {
+		publishedAt, _ = time.Parse(time.RFC3339, insertedAt)
+	}
+
+	var integrity string
+	if checksum != "" {
+		integrity = "sha256-" + checksum
+	}
+
+	v := core.Version{
+		Number:      number,
+		PublishedAt: publishedAt,
+		Integrity:   integrity,
+		Metadata:    map[string]any{"downloads": downloads},
+	}
+	if retirement != nil {
+		v.Status = core.StatusRetracted
+		v.Metadata["retirement"] = map[string]any{
+			"reason":  retirement.Reason,
+			"message": retirement.Message,
+		}
+	}
+	return v
 }
 
 func (r *Registry) FetchDependencies(ctx context.Context, name, version string) ([]core.Dependency, error) {
