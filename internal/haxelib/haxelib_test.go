@@ -183,6 +183,18 @@ func TestNotFound(t *testing.T) {
 	}
 }
 
+func TestFetchDependenciesKeepsTheErrorOfAPublishedVersion(t *testing.T) {
+	reg := New(newFixtureServer(t).URL, core.DefaultClient())
+
+	// 9.5.2 is in the version list of openfl, but its manifest answers 500.
+	_, err := reg.FetchDependencies(context.Background(), "openfl", "9.5.2")
+	var httpErr *core.HTTPError
+	var notFound *core.NotFoundError
+	if !errors.As(err, &httpErr) || errors.As(err, &notFound) {
+		t.Errorf("err = %v, want the HTTP error and not NotFoundError", err)
+	}
+}
+
 func TestURLBuilder(t *testing.T) {
 	reg := New("https://lib.haxe.org", nil)
 	urls := reg.URLs()
