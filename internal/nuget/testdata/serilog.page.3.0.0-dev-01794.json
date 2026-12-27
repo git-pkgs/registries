@@ -1,0 +1,174 @@
+{
+ "@id": "https://api.nuget.org/v3/registration5-semver1/serilog/page/3.0.0-dev-01794/3.0.1.json",
+ "@type": "catalog:CatalogPage",
+ "commitId": "3f0aa287-881d-4a8a-bb78-5ac0741348a6",
+ "commitTimeStamp": "2023-06-21T21:52:13.6031656+00:00",
+ "count": 2,
+ "items": [
+  {
+   "@id": "https://api.nuget.org/v3/registration5-semver1/serilog/3.0.0.json",
+   "@type": "Package",
+   "commitId": "e93af17b-eef7-401e-b26d-b7abaa969da0",
+   "commitTimeStamp": "2023-06-19T23:05:11.2840994+00:00",
+   "catalogEntry": {
+    "@id": "https://api.nuget.org/v3/catalog0/data/2023.06.19.23.04.34/serilog.3.0.0.json",
+    "@type": "PackageDetails",
+    "authors": "Serilog Contributors",
+    "dependencyGroups": [
+     {
+      "@id": "https://api.nuget.org/v3/catalog0/data/2023.06.19.23.04.34/serilog.3.0.0.json#dependencygroup/.netframework4.6.2",
+      "@type": "PackageDependencyGroup",
+      "dependencies": [
+       {
+        "@id": "https://api.nuget.org/v3/catalog0/data/2023.06.19.23.04.34/serilog.3.0.0.json#dependencygroup/.netframework4.6.2/system.valuetuple",
+        "@type": "PackageDependency",
+        "id": "System.ValueTuple",
+        "range": "[4.5.0, )",
+        "registration": "https://api.nuget.org/v3/registration5-semver1/system.valuetuple/index.json"
+       }
+      ],
+      "targetFramework": ".NETFramework4.6.2"
+     },
+     {
+      "@id": "https://api.nuget.org/v3/catalog0/data/2023.06.19.23.04.34/serilog.3.0.0.json#dependencygroup/.netframework4.7.1",
+      "@type": "PackageDependencyGroup",
+      "targetFramework": ".NETFramework4.7.1"
+     },
+     {
+      "@id": "https://api.nuget.org/v3/catalog0/data/2023.06.19.23.04.34/serilog.3.0.0.json#dependencygroup/net5.0",
+      "@type": "PackageDependencyGroup",
+      "targetFramework": "net5.0"
+     },
+     {
+      "@id": "https://api.nuget.org/v3/catalog0/data/2023.06.19.23.04.34/serilog.3.0.0.json#dependencygroup/net6.0",
+      "@type": "PackageDependencyGroup",
+      "targetFramework": "net6.0"
+     },
+     {
+      "@id": "https://api.nuget.org/v3/catalog0/data/2023.06.19.23.04.34/serilog.3.0.0.json#dependencygroup/net7.0",
+      "@type": "PackageDependencyGroup",
+      "targetFramework": "net7.0"
+     },
+     {
+      "@id": "https://api.nuget.org/v3/catalog0/data/2023.06.19.23.04.34/serilog.3.0.0.json#dependencygroup/.netstandard2.0",
+      "@type": "PackageDependencyGroup",
+      "targetFramework": ".NETStandard2.0"
+     },
+     {
+      "@id": "https://api.nuget.org/v3/catalog0/data/2023.06.19.23.04.34/serilog.3.0.0.json#dependencygroup/.netstandard2.1",
+      "@type": "PackageDependencyGroup",
+      "targetFramework": ".NETStandard2.1"
+     }
+    ],
+    "description": "Simple .NET logging with fully-structured events",
+    "iconUrl": "https://api.nuget.org/v3-flatcontainer/serilog/3.0.0/icon",
+    "id": "Serilog",
+    "language": "",
+    "licenseExpression": "Apache-2.0",
+    "licenseUrl": "https://www.nuget.org/packages/Serilog/3.0.0/license",
+    "readmeUrl": "https://www.nuget.org/packages/Serilog/3.0.0#show-readme-container",
+    "listed": true,
+    "minClientVersion": "",
+    "packageContent": "https://api.nuget.org/v3-flatcontainer/serilog/3.0.0/serilog.3.0.0.nupkg",
+    "projectUrl": "https://serilog.net/",
+    "published": "2023-06-19T23:01:22.777+00:00",
+    "requireLicenseAcceptance": false,
+    "summary": "",
+    "tags": [
+     "serilog",
+     "logging",
+     "semantic",
+     "structured"
+    ],
+    "title": "",
+    "version": "3.0.0"
+   },
+   "packageContent": "https://api.nuget.org/v3-flatcontainer/serilog/3.0.0/serilog.3.0.0.nupkg",
+   "registration": "https://api.nuget.org/v3/registration5-semver1/serilog/index.json"
+  },
+  {
+   "@id": "https://api.nuget.org/v3/registration5-semver1/serilog/3.0.1.json",
+   "@type": "Package",
+   "commitId": "3f0aa287-881d-4a8a-bb78-5ac0741348a6",
+   "commitTimeStamp": "2023-06-21T21:52:13.6031656+00:00",
+   "catalogEntry": {
+    "@id": "https://api.nuget.org/v3/catalog0/data/2023.06.21.21.51.28/serilog.3.0.1.json",
+    "@type": "PackageDetails",
+    "authors": "Serilog Contributors",
+    "dependencyGroups": [
+     {
+      "@id": "https://api.nuget.org/v3/catalog0/data/2023.06.21.21.51.28/serilog.3.0.1.json#dependencygroup/.netframework4.6.2",
+      "@type": "PackageDependencyGroup",
+      "dependencies": [
+       {
+        "@id": "https://api.nuget.org/v3/catalog0/data/2023.06.21.21.51.28/serilog.3.0.1.json#dependencygroup/.netframework4.6.2/system.valuetuple",
+        "@type": "PackageDependency",
+        "id": "System.ValueTuple",
+        "range": "[4.5.0, )",
+        "registration": "https://api.nuget.org/v3/registration5-semver1/system.valuetuple/index.json"
+       }
+      ],
+      "targetFramework": ".NETFramework4.6.2"
+     },
+     {
+      "@id": "https://api.nuget.org/v3/catalog0/data/2023.06.21.21.51.28/serilog.3.0.1.json#dependencygroup/.netframework4.7.1",
+      "@type": "PackageDependencyGroup",
+      "targetFramework": ".NETFramework4.7.1"
+     },
+     {
+      "@id": "https://api.nuget.org/v3/catalog0/data/2023.06.21.21.51.28/serilog.3.0.1.json#dependencygroup/net5.0",
+      "@type": "PackageDependencyGroup",
+      "targetFramework": "net5.0"
+     },
+     {
+      "@id": "https://api.nuget.org/v3/catalog0/data/2023.06.21.21.51.28/serilog.3.0.1.json#dependencygroup/net6.0",
+      "@type": "PackageDependencyGroup",
+      "targetFramework": "net6.0"
+     },
+     {
+      "@id": "https://api.nuget.org/v3/catalog0/data/2023.06.21.21.51.28/serilog.3.0.1.json#dependencygroup/net7.0",
+      "@type": "PackageDependencyGroup",
+      "targetFramework": "net7.0"
+     },
+     {
+      "@id": "https://api.nuget.org/v3/catalog0/data/2023.06.21.21.51.28/serilog.3.0.1.json#dependencygroup/.netstandard2.0",
+      "@type": "PackageDependencyGroup",
+      "targetFramework": ".NETStandard2.0"
+     },
+     {
+      "@id": "https://api.nuget.org/v3/catalog0/data/2023.06.21.21.51.28/serilog.3.0.1.json#dependencygroup/.netstandard2.1",
+      "@type": "PackageDependencyGroup",
+      "targetFramework": ".NETStandard2.1"
+     }
+    ],
+    "description": "Simple .NET logging with fully-structured events",
+    "iconUrl": "https://api.nuget.org/v3-flatcontainer/serilog/3.0.1/icon",
+    "id": "Serilog",
+    "language": "",
+    "licenseExpression": "Apache-2.0",
+    "licenseUrl": "https://www.nuget.org/packages/Serilog/3.0.1/license",
+    "readmeUrl": "https://www.nuget.org/packages/Serilog/3.0.1#show-readme-container",
+    "listed": true,
+    "minClientVersion": "",
+    "packageContent": "https://api.nuget.org/v3-flatcontainer/serilog/3.0.1/serilog.3.0.1.nupkg",
+    "projectUrl": "https://serilog.net/",
+    "published": "2023-06-21T21:48:40.443+00:00",
+    "requireLicenseAcceptance": false,
+    "summary": "",
+    "tags": [
+     "serilog",
+     "logging",
+     "semantic",
+     "structured"
+    ],
+    "title": "",
+    "version": "3.0.1"
+   },
+   "packageContent": "https://api.nuget.org/v3-flatcontainer/serilog/3.0.1/serilog.3.0.1.nupkg",
+   "registration": "https://api.nuget.org/v3/registration5-semver1/serilog/index.json"
+  }
+ ],
+ "parent": "https://api.nuget.org/v3/registration5-semver1/serilog/index.json",
+ "lower": "3.0.0-dev-01794",
+ "upper": "3.0.1"
+}

@@ -1,0 +1,256 @@
+{
+ "@id": "https://api.nuget.org/v3/registration5-semver1/serilog/page/3.0.2-dev-02042/4.3.0-dev-02358.json",
+ "@type": "catalog:CatalogPage",
+ "commitId": "828ea1c0-fd43-489d-9527-c087f054b0bc",
+ "commitTimeStamp": "2025-05-10T21:36:07.4962692+00:00",
+ "count": 2,
+ "items": [
+  {
+   "@id": "https://api.nuget.org/v3/registration5-semver1/serilog/4.2.0.json",
+   "@type": "Package",
+   "commitId": "98a72a72-f163-4d6b-aa1b-6498159ad7b0",
+   "commitTimeStamp": "2024-12-06T04:16:44.911441+00:00",
+   "catalogEntry": {
+    "@id": "https://api.nuget.org/v3/catalog0/data/2024.12.06.04.15.39/serilog.4.2.0.json",
+    "@type": "PackageDetails",
+    "authors": "Serilog Contributors",
+    "dependencyGroups": [
+     {
+      "@id": "https://api.nuget.org/v3/catalog0/data/2024.12.06.04.15.39/serilog.4.2.0.json#dependencygroup/.netframework4.6.2",
+      "@type": "PackageDependencyGroup",
+      "dependencies": [
+       {
+        "@id": "https://api.nuget.org/v3/catalog0/data/2024.12.06.04.15.39/serilog.4.2.0.json#dependencygroup/.netframework4.6.2/system.diagnostics.diagnosticsource",
+        "@type": "PackageDependency",
+        "id": "System.Diagnostics.DiagnosticSource",
+        "range": "[8.0.1, )",
+        "registration": "https://api.nuget.org/v3/registration5-semver1/system.diagnostics.diagnosticsource/index.json"
+       },
+       {
+        "@id": "https://api.nuget.org/v3/catalog0/data/2024.12.06.04.15.39/serilog.4.2.0.json#dependencygroup/.netframework4.6.2/system.threading.channels",
+        "@type": "PackageDependency",
+        "id": "System.Threading.Channels",
+        "range": "[8.0.0, )",
+        "registration": "https://api.nuget.org/v3/registration5-semver1/system.threading.channels/index.json"
+       },
+       {
+        "@id": "https://api.nuget.org/v3/catalog0/data/2024.12.06.04.15.39/serilog.4.2.0.json#dependencygroup/.netframework4.6.2/system.valuetuple",
+        "@type": "PackageDependency",
+        "id": "System.ValueTuple",
+        "range": "[4.5.0, )",
+        "registration": "https://api.nuget.org/v3/registration5-semver1/system.valuetuple/index.json"
+       }
+      ],
+      "targetFramework": ".NETFramework4.6.2"
+     },
+     {
+      "@id": "https://api.nuget.org/v3/catalog0/data/2024.12.06.04.15.39/serilog.4.2.0.json#dependencygroup/.netframework4.7.1",
+      "@type": "PackageDependencyGroup",
+      "dependencies": [
+       {
+        "@id": "https://api.nuget.org/v3/catalog0/data/2024.12.06.04.15.39/serilog.4.2.0.json#dependencygroup/.netframework4.7.1/system.diagnostics.diagnosticsource",
+        "@type": "PackageDependency",
+        "id": "System.Diagnostics.DiagnosticSource",
+        "range": "[8.0.1, )",
+        "registration": "https://api.nuget.org/v3/registration5-semver1/system.diagnostics.diagnosticsource/index.json"
+       },
+       {
+        "@id": "https://api.nuget.org/v3/catalog0/data/2024.12.06.04.15.39/serilog.4.2.0.json#dependencygroup/.netframework4.7.1/system.threading.channels",
+        "@type": "PackageDependency",
+        "id": "System.Threading.Channels",
+        "range": "[8.0.0, )",
+        "registration": "https://api.nuget.org/v3/registration5-semver1/system.threading.channels/index.json"
+       }
+      ],
+      "targetFramework": ".NETFramework4.7.1"
+     },
+     {
+      "@id": "https://api.nuget.org/v3/catalog0/data/2024.12.06.04.15.39/serilog.4.2.0.json#dependencygroup/net6.0",
+      "@type": "PackageDependencyGroup",
+      "targetFramework": "net6.0"
+     },
+     {
+      "@id": "https://api.nuget.org/v3/catalog0/data/2024.12.06.04.15.39/serilog.4.2.0.json#dependencygroup/net8.0",
+      "@type": "PackageDependencyGroup",
+      "targetFramework": "net8.0"
+     },
+     {
+      "@id": "https://api.nuget.org/v3/catalog0/data/2024.12.06.04.15.39/serilog.4.2.0.json#dependencygroup/net9.0",
+      "@type": "PackageDependencyGroup",
+      "targetFramework": "net9.0"
+     },
+     {
+      "@id": "https://api.nuget.org/v3/catalog0/data/2024.12.06.04.15.39/serilog.4.2.0.json#dependencygroup/.netstandard2.0",
+      "@type": "PackageDependencyGroup",
+      "dependencies": [
+       {
+        "@id": "https://api.nuget.org/v3/catalog0/data/2024.12.06.04.15.39/serilog.4.2.0.json#dependencygroup/.netstandard2.0/system.diagnostics.diagnosticsource",
+        "@type": "PackageDependency",
+        "id": "System.Diagnostics.DiagnosticSource",
+        "range": "[8.0.1, )",
+        "registration": "https://api.nuget.org/v3/registration5-semver1/system.diagnostics.diagnosticsource/index.json"
+       },
+       {
+        "@id": "https://api.nuget.org/v3/catalog0/data/2024.12.06.04.15.39/serilog.4.2.0.json#dependencygroup/.netstandard2.0/system.threading.channels",
+        "@type": "PackageDependency",
+        "id": "System.Threading.Channels",
+        "range": "[8.0.0, )",
+        "registration": "https://api.nuget.org/v3/registration5-semver1/system.threading.channels/index.json"
+       }
+      ],
+      "targetFramework": ".NETStandard2.0"
+     }
+    ],
+    "description": "Simple .NET logging with fully-structured events",
+    "iconUrl": "https://api.nuget.org/v3-flatcontainer/serilog/4.2.0/icon",
+    "id": "Serilog",
+    "language": "",
+    "licenseExpression": "Apache-2.0",
+    "licenseUrl": "https://www.nuget.org/packages/Serilog/4.2.0/license",
+    "readmeUrl": "https://www.nuget.org/packages/Serilog/4.2.0#show-readme-container",
+    "listed": true,
+    "minClientVersion": "",
+    "packageContent": "https://api.nuget.org/v3-flatcontainer/serilog/4.2.0/serilog.4.2.0.nupkg",
+    "projectUrl": "https://serilog.net/",
+    "published": "2024-12-06T04:12:49.45+00:00",
+    "requireLicenseAcceptance": false,
+    "summary": "",
+    "tags": [
+     "serilog",
+     "logging",
+     "semantic",
+     "structured"
+    ],
+    "title": "",
+    "version": "4.2.0"
+   },
+   "packageContent": "https://api.nuget.org/v3-flatcontainer/serilog/4.2.0/serilog.4.2.0.nupkg",
+   "registration": "https://api.nuget.org/v3/registration5-semver1/serilog/index.json"
+  },
+  {
+   "@id": "https://api.nuget.org/v3/registration5-semver1/serilog/4.3.0-dev-02358.json",
+   "@type": "Package",
+   "commitId": "1246d31c-93af-4a88-b5ef-f864e149111e",
+   "commitTimeStamp": "2025-05-10T21:34:02.5455943+00:00",
+   "catalogEntry": {
+    "@id": "https://api.nuget.org/v3/catalog0/data/2025.05.10.21.33.20/serilog.4.3.0-dev-02358.json",
+    "@type": "PackageDetails",
+    "authors": "Serilog Contributors",
+    "dependencyGroups": [
+     {
+      "@id": "https://api.nuget.org/v3/catalog0/data/2025.05.10.21.33.20/serilog.4.3.0-dev-02358.json#dependencygroup/.netframework4.6.2",
+      "@type": "PackageDependencyGroup",
+      "dependencies": [
+       {
+        "@id": "https://api.nuget.org/v3/catalog0/data/2025.05.10.21.33.20/serilog.4.3.0-dev-02358.json#dependencygroup/.netframework4.6.2/system.diagnostics.diagnosticsource",
+        "@type": "PackageDependency",
+        "id": "System.Diagnostics.DiagnosticSource",
+        "range": "[8.0.1, )",
+        "registration": "https://api.nuget.org/v3/registration5-semver1/system.diagnostics.diagnosticsource/index.json"
+       },
+       {
+        "@id": "https://api.nuget.org/v3/catalog0/data/2025.05.10.21.33.20/serilog.4.3.0-dev-02358.json#dependencygroup/.netframework4.6.2/system.threading.channels",
+        "@type": "PackageDependency",
+        "id": "System.Threading.Channels",
+        "range": "[8.0.0, )",
+        "registration": "https://api.nuget.org/v3/registration5-semver1/system.threading.channels/index.json"
+       },
+       {
+        "@id": "https://api.nuget.org/v3/catalog0/data/2025.05.10.21.33.20/serilog.4.3.0-dev-02358.json#dependencygroup/.netframework4.6.2/system.valuetuple",
+        "@type": "PackageDependency",
+        "id": "System.ValueTuple",
+        "range": "[4.5.0, )",
+        "registration": "https://api.nuget.org/v3/registration5-semver1/system.valuetuple/index.json"
+       }
+      ],
+      "targetFramework": ".NETFramework4.6.2"
+     },
+     {
+      "@id": "https://api.nuget.org/v3/catalog0/data/2025.05.10.21.33.20/serilog.4.3.0-dev-02358.json#dependencygroup/.netframework4.7.1",
+      "@type": "PackageDependencyGroup",
+      "dependencies": [
+       {
+        "@id": "https://api.nuget.org/v3/catalog0/data/2025.05.10.21.33.20/serilog.4.3.0-dev-02358.json#dependencygroup/.netframework4.7.1/system.diagnostics.diagnosticsource",
+        "@type": "PackageDependency",
+        "id": "System.Diagnostics.DiagnosticSource",
+        "range": "[8.0.1, )",
+        "registration": "https://api.nuget.org/v3/registration5-semver1/system.diagnostics.diagnosticsource/index.json"
+       },
+       {
+        "@id": "https://api.nuget.org/v3/catalog0/data/2025.05.10.21.33.20/serilog.4.3.0-dev-02358.json#dependencygroup/.netframework4.7.1/system.threading.channels",
+        "@type": "PackageDependency",
+        "id": "System.Threading.Channels",
+        "range": "[8.0.0, )",
+        "registration": "https://api.nuget.org/v3/registration5-semver1/system.threading.channels/index.json"
+       }
+      ],
+      "targetFramework": ".NETFramework4.7.1"
+     },
+     {
+      "@id": "https://api.nuget.org/v3/catalog0/data/2025.05.10.21.33.20/serilog.4.3.0-dev-02358.json#dependencygroup/net6.0",
+      "@type": "PackageDependencyGroup",
+      "targetFramework": "net6.0"
+     },
+     {
+      "@id": "https://api.nuget.org/v3/catalog0/data/2025.05.10.21.33.20/serilog.4.3.0-dev-02358.json#dependencygroup/net8.0",
+      "@type": "PackageDependencyGroup",
+      "targetFramework": "net8.0"
+     },
+     {
+      "@id": "https://api.nuget.org/v3/catalog0/data/2025.05.10.21.33.20/serilog.4.3.0-dev-02358.json#dependencygroup/net9.0",
+      "@type": "PackageDependencyGroup",
+      "targetFramework": "net9.0"
+     },
+     {
+      "@id": "https://api.nuget.org/v3/catalog0/data/2025.05.10.21.33.20/serilog.4.3.0-dev-02358.json#dependencygroup/.netstandard2.0",
+      "@type": "PackageDependencyGroup",
+      "dependencies": [
+       {
+        "@id": "https://api.nuget.org/v3/catalog0/data/2025.05.10.21.33.20/serilog.4.3.0-dev-02358.json#dependencygroup/.netstandard2.0/system.diagnostics.diagnosticsource",
+        "@type": "PackageDependency",
+        "id": "System.Diagnostics.DiagnosticSource",
+        "range": "[8.0.1, )",
+        "registration": "https://api.nuget.org/v3/registration5-semver1/system.diagnostics.diagnosticsource/index.json"
+       },
+       {
+        "@id": "https://api.nuget.org/v3/catalog0/data/2025.05.10.21.33.20/serilog.4.3.0-dev-02358.json#dependencygroup/.netstandard2.0/system.threading.channels",
+        "@type": "PackageDependency",
+        "id": "System.Threading.Channels",
+        "range": "[8.0.0, )",
+        "registration": "https://api.nuget.org/v3/registration5-semver1/system.threading.channels/index.json"
+       }
+      ],
+      "targetFramework": ".NETStandard2.0"
+     }
+    ],
+    "description": "Simple .NET logging with fully-structured events",
+    "iconUrl": "https://api.nuget.org/v3-flatcontainer/serilog/4.3.0-dev-02358/icon",
+    "id": "Serilog",
+    "language": "",
+    "licenseExpression": "Apache-2.0",
+    "licenseUrl": "https://www.nuget.org/packages/Serilog/4.3.0-dev-02358/license",
+    "readmeUrl": "https://www.nuget.org/packages/Serilog/4.3.0-dev-02358#show-readme-container",
+    "listed": true,
+    "minClientVersion": "",
+    "packageContent": "https://api.nuget.org/v3-flatcontainer/serilog/4.3.0-dev-02358/serilog.4.3.0-dev-02358.nupkg",
+    "projectUrl": "https://serilog.net/",
+    "published": "2025-05-10T21:30:17.94+00:00",
+    "requireLicenseAcceptance": false,
+    "summary": "",
+    "tags": [
+     "serilog",
+     "logging",
+     "semantic",
+     "structured"
+    ],
+    "title": "",
+    "version": "4.3.0-dev-02358"
+   },
+   "packageContent": "https://api.nuget.org/v3-flatcontainer/serilog/4.3.0-dev-02358/serilog.4.3.0-dev-02358.nupkg",
+   "registration": "https://api.nuget.org/v3/registration5-semver1/serilog/index.json"
+  }
+ ],
+ "parent": "https://api.nuget.org/v3/registration5-semver1/serilog/index.json",
+ "lower": "3.0.2-dev-02042",
+ "upper": "4.3.0-dev-02358"
+}

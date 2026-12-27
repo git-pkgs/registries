@@ -1,0 +1,40 @@
+{
+ "@id": "https://api.nuget.org/v3/registration5-semver1/serilog/index.json",
+ "@type": [
+  "catalog:CatalogRoot",
+  "PackageRegistration",
+  "catalog:Permalink"
+ ],
+ "commitId": "454f3fdf-0a91-4fe8-be79-f340d0e6528e",
+ "commitTimeStamp": "2026-12-16T21:46:41.5325939+00:00",
+ "count": 3,
+ "items": [
+  {
+   "@id": "https://api.nuget.org/v3/registration5-semver1/serilog/page/3.0.0-dev-01794/3.0.1.json",
+   "@type": "catalog:CatalogPage",
+   "commitId": "3f0aa287-881d-4a8a-bb78-5ac0741348a6",
+   "commitTimeStamp": "2023-06-21T21:52:13.6031656+00:00",
+   "count": 64,
+   "lower": "3.0.0-dev-01794",
+   "upper": "3.0.1"
+  },
+  {
+   "@id": "https://api.nuget.org/v3/registration5-semver1/serilog/page/3.0.2-dev-02042/4.3.0-dev-02358.json",
+   "@type": "catalog:CatalogPage",
+   "commitId": "828ea1c0-fd43-489d-9527-c087f054b0bc",
+   "commitTimeStamp": "2025-05-10T21:36:07.4962692+00:00",
+   "count": 64,
+   "lower": "3.0.2-dev-02042",
+   "upper": "4.3.0-dev-02358"
+  },
+  {
+   "@id": "https://api.nuget.org/v3/registration5-semver1/serilog/page/4.3.0-dev-02360/4.4.3-dev-02525.json",
+   "@type": "catalog:CatalogPage",
+   "commitId": "454f3fdf-0a91-4fe8-be79-f340d0e6528e",
+   "commitTimeStamp": "2026-12-16T21:46:41.5325939+00:00",
+   "count": 35,
+   "lower": "4.3.0-dev-02360",
+   "upper": "4.4.3-dev-02525"
+  }
+ ]
+}

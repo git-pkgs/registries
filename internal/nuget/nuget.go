@@ -56,6 +56,7 @@ type registrationResponse struct {
 }
 
 type registrationPage struct {
+	ID    string             `json:"@id"`
 	Items []registrationLeaf `json:"items"`
 }
 
@@ -101,7 +102,8 @@ type catalogLeaf struct {
 	PackageHashAlgorithm string `json:"packageHashAlgorithm"`
 }
 
-func (r *Registry) FetchPackage(ctx context.Context, name string) (*core.Package, error) {
+// fetchRegistration downloads the registration index of a package.
+func (r *Registry) fetchRegistration(ctx context.Context, name, version string) (*registrationResponse, error) {
 	// NuGet IDs are case-insensitive, lowercase for URL
 	lowerName := strings.ToLower(name)
 	url := fmt.Sprintf("%s/registration5-semver1/%s/index.json", r.baseURL, lowerName)
@@ -109,20 +111,77 @@ func (r *Registry) FetchPackage(ctx context.Context, name string) (*core.Package
 	var resp registrationResponse
 	if err := r.client.GetJSON(ctx, url, &resp); err != nil {
 		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
-			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name}
+			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name, Version: version}
 		}
 		return nil, err
 	}
+	return &resp, nil
+}
 
-	// Get the latest version's catalog entry
-	var latest *catalogEntry
+func (r *Registry) pageItems(ctx context.Context, page registrationPage) ([]registrationLeaf, error) {
+	if page.Items == nil && page.ID != "" {
+		return r.fetchPage(ctx, page.ID)
+	}
+	return page.Items, nil
+}
+
+func (r *Registry) eachLeaf(ctx context.Context, resp *registrationResponse, fn func(registrationLeaf) bool) error {
 	for _, page := range resp.Items {
-		for _, leaf := range page.Items {
-			if latest == nil || leaf.CatalogEntry.Listed {
-				entry := leaf.CatalogEntry
-				latest = &entry
+		items, err := r.pageItems(ctx, page)
+		if err != nil {
+			return err
+		}
+		for _, leaf := range items {
+			if !fn(leaf) {
+				return nil
 			}
 		}
+	}
+	return nil
+}
+
+func (r *Registry) eachLeafNewestFirst(ctx context.Context, resp *registrationResponse, fn func(registrationLeaf) bool) error {
+	for i := len(resp.Items) - 1; i >= 0; i-- {
+		items, err := r.pageItems(ctx, resp.Items[i])
+		if err != nil {
+			return err
+		}
+		for j := len(items) - 1; j >= 0; j-- {
+			if !fn(items[j]) {
+				return nil
+			}
+		}
+	}
+	return nil
+}
+
+// fetchPage downloads one page of the index, only on the registry origin.
+func (r *Registry) fetchPage(ctx context.Context, pageURL string) ([]registrationLeaf, error) {
+	if !sameOrigin(r.baseURL, pageURL) {
+		return nil, fmt.Errorf("nuget registration page %s is not on the registry origin", pageURL)
+	}
+	var page registrationPage
+	if err := r.client.GetJSON(ctx, pageURL, &page); err != nil {
+		return nil, fmt.Errorf("reading nuget registration page %s: %w", pageURL, err)
+	}
+	return page.Items, nil
+}
+
+func (r *Registry) FetchPackage(ctx context.Context, name string) (*core.Package, error) {
+	resp, err := r.fetchRegistration(ctx, name, "")
+	if err != nil {
+		return nil, err
+	}
+
+	// The newest listed release. When none is listed, the oldest release.
+	var latest *catalogEntry
+	err = r.eachLeafNewestFirst(ctx, resp, func(leaf registrationLeaf) bool {
+		entry := leaf.CatalogEntry
+		latest = &entry
+		return !entry.Listed
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	if latest == nil {
@@ -162,52 +221,64 @@ func extractRepository(projectURL string) string {
 	return urlparser.CanonicalURL(projectURL)
 }
 
-func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Version, error) {
-	lowerName := strings.ToLower(name)
-	url := fmt.Sprintf("%s/registration5-semver1/%s/index.json", r.baseURL, lowerName)
+// catalogConcurrency bounds the catalog leaves read at once, one for each release.
+const catalogConcurrency = 8
 
-	var resp registrationResponse
-	if err := r.client.GetJSON(ctx, url, &resp); err != nil {
-		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
-			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name}
-		}
+func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Version, error) {
+	resp, err := r.fetchRegistration(ctx, name, "")
+	if err != nil {
 		return nil, err
 	}
 
 	var versions []core.Version
-	for _, page := range resp.Items {
-		for _, leaf := range page.Items {
-			entry := leaf.CatalogEntry
+	var catalogURLs []string
+	err = r.eachLeaf(ctx, resp, func(leaf registrationLeaf) bool {
+		entry := leaf.CatalogEntry
 
-			var publishedAt time.Time
-			if entry.Published != "" {
-				publishedAt, _ = time.Parse(time.RFC3339, entry.Published)
-			}
-
-			var status core.VersionStatus
-			if !entry.Listed {
-				status = core.StatusYanked
-			} else if entry.Deprecation != nil {
-				status = core.StatusDeprecated
-			}
-
-			licenses := entry.LicenseExpression
-			if licenses == "" && entry.LicenseURL != "" {
-				licenses = entry.LicenseURL
-			}
-
-			versions = append(versions, core.Version{
-				Number:      entry.Version,
-				PublishedAt: publishedAt,
-				Licenses:    licenses,
-				Integrity:   r.fetchIntegrity(ctx, entry.CatalogURL),
-				Status:      status,
-				Metadata: map[string]any{
-					"listed":      entry.Listed,
-					"deprecation": entry.Deprecation,
-				},
-			})
+		var publishedAt time.Time
+		if entry.Published != "" {
+			publishedAt, _ = time.Parse(time.RFC3339, entry.Published)
 		}
+
+		var status core.VersionStatus
+		if !entry.Listed {
+			status = core.StatusYanked
+		} else if entry.Deprecation != nil {
+			status = core.StatusDeprecated
+		}
+
+		licenses := entry.LicenseExpression
+		if licenses == "" && entry.LicenseURL != "" {
+			licenses = entry.LicenseURL
+		}
+
+		versions = append(versions, core.Version{
+			Number:      entry.Version,
+			PublishedAt: publishedAt,
+			Licenses:    licenses,
+			Status:      status,
+			Metadata: map[string]any{
+				"listed":      entry.Listed,
+				"deprecation": entry.Deprecation,
+			},
+		})
+		catalogURLs = append(catalogURLs, entry.CatalogURL)
+		return true
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	indexes := make([]int, len(versions))
+	for i := range indexes {
+		indexes[i] = i
+	}
+	integrity := core.ParallelMap(ctx, indexes, catalogConcurrency, func(ctx context.Context, i int) (*string, error) {
+		hash := r.fetchIntegrity(ctx, catalogURLs[i])
+		return &hash, nil
+	})
+	for i, hash := range integrity {
+		versions[i].Integrity = *hash
 	}
 
 	return versions, nil
@@ -265,27 +336,29 @@ func sameOrigin(a, b string) bool {
 }
 
 func (r *Registry) FetchDependencies(ctx context.Context, name, version string) ([]core.Dependency, error) {
-	lowerName := strings.ToLower(name)
-	url := fmt.Sprintf("%s/registration5-semver1/%s/index.json", r.baseURL, lowerName)
-
-	var resp registrationResponse
-	if err := r.client.GetJSON(ctx, url, &resp); err != nil {
-		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
-			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name, Version: version}
-		}
+	resp, err := r.fetchRegistration(ctx, name, version)
+	if err != nil {
 		return nil, err
 	}
 
-	// Find the specific version
-	for _, page := range resp.Items {
-		for _, leaf := range page.Items {
-			if leaf.CatalogEntry.Version == version {
-				return extractDependencies(leaf.CatalogEntry.Dependencies), nil
-			}
+	// Find the specific version, without reading the pages after it
+	var found *catalogEntry
+	err = r.eachLeaf(ctx, resp, func(leaf registrationLeaf) bool {
+		if leaf.CatalogEntry.Version == version {
+			entry := leaf.CatalogEntry
+			found = &entry
+			return false
 		}
+		return true
+	})
+	if err != nil {
+		return nil, err
+	}
+	if found == nil {
+		return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name, Version: version}
 	}
 
-	return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name, Version: version}
+	return extractDependencies(found.Dependencies), nil
 }
 
 func extractDependencies(groups []dependencyGroup) []core.Dependency {
@@ -313,25 +386,19 @@ func extractDependencies(groups []dependencyGroup) []core.Dependency {
 }
 
 func (r *Registry) FetchMaintainers(ctx context.Context, name string) ([]core.Maintainer, error) {
-	lowerName := strings.ToLower(name)
-	url := fmt.Sprintf("%s/registration5-semver1/%s/index.json", r.baseURL, lowerName)
-
-	var resp registrationResponse
-	if err := r.client.GetJSON(ctx, url, &resp); err != nil {
-		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
-			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name}
-		}
+	resp, err := r.fetchRegistration(ctx, name, "")
+	if err != nil {
 		return nil, err
 	}
 
-	// Find latest version for authors
+	// The authors of the newest release that has any
 	var authors string
-	for _, page := range resp.Items {
-		for _, leaf := range page.Items {
-			if leaf.CatalogEntry.Authors != "" {
-				authors = leaf.CatalogEntry.Authors
-			}
-		}
+	err = r.eachLeafNewestFirst(ctx, resp, func(leaf registrationLeaf) bool {
+		authors = leaf.CatalogEntry.Authors
+		return authors == ""
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	if authors == "" {
