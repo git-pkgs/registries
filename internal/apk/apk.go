@@ -223,9 +223,19 @@ func (r *Registry) fetchIndex(ctx context.Context) (body []byte, v3 bool, err er
 
 	v3URL := r.dirURL + "/" + indexV3
 	status, err := r.client.Head(ctx, v3URL)
-	switch {
-	case err != nil:
+	if err != nil {
 		return nil, false, err
+	}
+	if status == http.StatusMethodNotAllowed {
+		// The server refuses HEAD, which says nothing about the index.
+		body, err = r.client.GetBody(ctx, v3URL)
+		var httpErr *core.HTTPError
+		if !errors.As(err, &httpErr) {
+			return body, true, err
+		}
+		status = httpErr.StatusCode
+	}
+	switch {
 	case status >= 200 && status < 300:
 		body, err = r.client.GetBody(ctx, v3URL)
 		return body, true, err

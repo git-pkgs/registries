@@ -328,6 +328,47 @@ func TestV3ExactIndexPURL(t *testing.T) {
 	}
 }
 
+func TestV3ProbeWithoutHead(t *testing.T) {
+	index := v3Fixture(t, "x86_64.adb")
+	for _, tt := range []struct {
+		status  int // of a GET for the v3 index
+		version string
+	}{
+		{http.StatusOK, "1.2.3-r10"},
+		{http.StatusNotFound, "0.1-r0"},
+		{http.StatusForbidden, "0.1-r0"},
+		{http.StatusUnauthorized, ""},
+		{http.StatusInternalServerError, ""},
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case r.Method == http.MethodHead:
+				w.WriteHeader(http.StatusMethodNotAllowed)
+			case strings.HasSuffix(r.URL.Path, "/"+indexV2):
+				_, _ = w.Write(buildIndex(t, "P:tool\nV:0.1-r0\n"))
+			case tt.status == http.StatusOK:
+				_, _ = w.Write(index)
+			default:
+				w.WriteHeader(tt.status)
+			}
+		}))
+		client := core.DefaultClient()
+		client.MaxRetries = 0
+		versions, err := New(server.URL+"/x86_64", client).FetchVersions(context.Background(), "tool")
+		server.Close()
+
+		var httpErr *core.HTTPError
+		switch {
+		case tt.version == "":
+			if !errors.As(err, &httpErr) || httpErr.StatusCode != tt.status {
+				t.Errorf("GET %d: err = %v, want that status", tt.status, err)
+			}
+		case err != nil || versions[0].Number != tt.version:
+			t.Errorf("GET %d: versions = %+v, %v, want %s", tt.status, versions, err, tt.version)
+		}
+	}
+}
+
 func TestNewWithoutSlash(t *testing.T) {
 	for _, baseURL := range []string{"", "packages.adb", indexV2} {
 		if reg := New(baseURL, core.DefaultClient()); reg.indexURL != "" || reg.dirURL != baseURL {
