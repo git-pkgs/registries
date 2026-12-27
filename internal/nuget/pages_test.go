@@ -7,28 +7,24 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/git-pkgs/registries/internal/core"
 )
 
-// pagedServer stands in for api.nuget.org. The files in testdata were recorded
-// from it, with a few releases kept in each page:
-//
-//   - serilog has an index that lists its three pages by @id only, as the index
-//     of any package with many releases does, and a file for each page.
-//   - azure.core has the releases inline in the index.
-//
-// The recorded addresses point at api.nuget.org, so they are rewritten to the
-// address of this server. A path in fail answers 500.
+// pagedServer stands in for api.nuget.org, with the files in testdata recorded from it. A path in fail answers 500.
 type pagedServer struct {
 	*httptest.Server
 	mu       sync.Mutex
 	requests []string
+	catalog  http.HandlerFunc // answers the catalog leaves when set
 }
 
 func (s *pagedServer) paths() []string {
@@ -50,7 +46,13 @@ func newPagedServer(t *testing.T, fail ...string) *pagedServer {
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		s.requests = append(s.requests, r.URL.Path)
+		catalog := s.catalog
 		s.mu.Unlock()
+
+		if catalog != nil && strings.HasPrefix(r.URL.Path, "/catalog0/") {
+			catalog(w, r)
+			return
+		}
 
 		if slices.Contains(fail, r.URL.Path) {
 			w.WriteHeader(http.StatusInternalServerError)
@@ -349,5 +351,37 @@ func TestPackageWithoutReleasesIsNotFound(t *testing.T) {
 	var notFound *core.NotFoundError
 	if !errors.As(err, &notFound) {
 		t.Errorf("err = %v, want NotFoundError for a package with no releases", err)
+	}
+}
+
+func TestFetchVersionsReadsCatalogLeavesConcurrently(t *testing.T) {
+	s := newPagedServer(t)
+	var inFlight, peak atomic.Int32
+	s.mu.Lock()
+	s.catalog = func(w http.ResponseWriter, r *http.Request) {
+		n := inFlight.Add(1)
+		defer inFlight.Add(-1)
+		for {
+			p := peak.Load()
+			if n <= p || peak.CompareAndSwap(p, n) {
+				break
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+		_, _ = w.Write([]byte(`{"packageHash":"` + path.Base(r.URL.Path) + `","packageHashAlgorithm":"SHA512"}`))
+	}
+	s.mu.Unlock()
+
+	versions, err := s.registry().FetchVersions(context.Background(), "serilog")
+	if err != nil {
+		t.Fatalf("FetchVersions failed: %v", err)
+	}
+	if peak.Load() < 2 {
+		t.Errorf("at most %d catalog leaves were read at once, want them read concurrently", peak.Load())
+	}
+	for _, v := range versions {
+		if want := "sha512-serilog." + strings.ToLower(v.Number) + ".json"; v.Integrity != want {
+			t.Errorf("version %s has Integrity %q, want %q", v.Number, v.Integrity, want)
+		}
 	}
 }

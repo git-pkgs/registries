@@ -55,9 +55,6 @@ type registrationResponse struct {
 	Items []registrationPage `json:"items"`
 }
 
-// registrationPage is a page of the registration index. Small packages have the
-// releases inline. For the others the index lists the pages by @id only, and
-// the releases are in the page at that address.
 type registrationPage struct {
 	ID    string             `json:"@id"`
 	Items []registrationLeaf `json:"items"`
@@ -121,9 +118,6 @@ func (r *Registry) fetchRegistration(ctx context.Context, name, version string) 
 	return &resp, nil
 }
 
-// pageItems returns the releases of a page. A page that the index lists without
-// its items is downloaded here. One that cannot be read is an error, never a
-// package that is missing.
 func (r *Registry) pageItems(ctx context.Context, page registrationPage) ([]registrationLeaf, error) {
 	if page.Items == nil && page.ID != "" {
 		return r.fetchPage(ctx, page.ID)
@@ -131,9 +125,6 @@ func (r *Registry) pageItems(ctx context.Context, page registrationPage) ([]regi
 	return page.Items, nil
 }
 
-// eachLeaf calls fn with every release in the index, oldest first, and stops
-// when fn returns false. Pages are downloaded when they are reached, so a
-// lookup that ends early does not read the pages after it.
 func (r *Registry) eachLeaf(ctx context.Context, resp *registrationResponse, fn func(registrationLeaf) bool) error {
 	for _, page := range resp.Items {
 		items, err := r.pageItems(ctx, page)
@@ -149,9 +140,6 @@ func (r *Registry) eachLeaf(ctx context.Context, resp *registrationResponse, fn 
 	return nil
 }
 
-// eachLeafNewestFirst is eachLeaf the other way round. The index lists the
-// releases oldest first, so a lookup for the newest release reads one page
-// instead of all of them.
 func (r *Registry) eachLeafNewestFirst(ctx context.Context, resp *registrationResponse, fn func(registrationLeaf) bool) error {
 	for i := len(resp.Items) - 1; i >= 0; i-- {
 		items, err := r.pageItems(ctx, resp.Items[i])
@@ -167,8 +155,7 @@ func (r *Registry) eachLeafNewestFirst(ctx context.Context, resp *registrationRe
 	return nil
 }
 
-// fetchPage downloads one page of the index. Its address comes from the
-// registry response, so it is only followed on the registry's own origin.
+// fetchPage downloads one page of the index, only on the registry origin.
 func (r *Registry) fetchPage(ctx context.Context, pageURL string) ([]registrationLeaf, error) {
 	if !sameOrigin(r.baseURL, pageURL) {
 		return nil, fmt.Errorf("nuget registration page %s is not on the registry origin", pageURL)
@@ -234,6 +221,9 @@ func extractRepository(projectURL string) string {
 	return urlparser.CanonicalURL(projectURL)
 }
 
+// catalogConcurrency bounds the catalog leaves read at once, one for each release.
+const catalogConcurrency = 8
+
 func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Version, error) {
 	resp, err := r.fetchRegistration(ctx, name, "")
 	if err != nil {
@@ -241,6 +231,7 @@ func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Versi
 	}
 
 	var versions []core.Version
+	var catalogURLs []string
 	err = r.eachLeaf(ctx, resp, func(leaf registrationLeaf) bool {
 		entry := leaf.CatalogEntry
 
@@ -265,17 +256,29 @@ func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Versi
 			Number:      entry.Version,
 			PublishedAt: publishedAt,
 			Licenses:    licenses,
-			Integrity:   r.fetchIntegrity(ctx, entry.CatalogURL),
 			Status:      status,
 			Metadata: map[string]any{
 				"listed":      entry.Listed,
 				"deprecation": entry.Deprecation,
 			},
 		})
+		catalogURLs = append(catalogURLs, entry.CatalogURL)
 		return true
 	})
 	if err != nil {
 		return nil, err
+	}
+
+	indexes := make([]int, len(versions))
+	for i := range indexes {
+		indexes[i] = i
+	}
+	integrity := core.ParallelMap(ctx, indexes, catalogConcurrency, func(ctx context.Context, i int) (*string, error) {
+		hash := r.fetchIntegrity(ctx, catalogURLs[i])
+		return &hash, nil
+	})
+	for i, hash := range integrity {
+		versions[i].Integrity = *hash
 	}
 
 	return versions, nil
