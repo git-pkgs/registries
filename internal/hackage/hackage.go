@@ -3,6 +3,7 @@ package hackage
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"sort"
@@ -85,22 +86,11 @@ type uploadInfo struct {
 }
 
 func (r *Registry) FetchPackage(ctx context.Context, name string) (*core.Package, error) {
-	// First get the package info (latest version)
-	infoURL := fmt.Sprintf("%s/package/%s/preferred", r.baseURL, name)
-	body, err := r.client.GetBody(ctx, infoURL)
+	p, err := r.fetchPreferred(ctx, name)
 	if err != nil {
-		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
-			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name}
-		}
 		return nil, err
 	}
-
-	// Parse preferred versions to get the latest
-	versions := parsePreferredVersions(string(body))
-	if len(versions) == 0 {
-		return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name}
-	}
-	latestVersion := versions[0]
+	latestVersion := latest(p)
 
 	// Fetch the cabal file info
 	cabalURL := fmt.Sprintf("%s/package/%s-%s/%s.cabal", r.baseURL, name, latestVersion, name)
@@ -248,32 +238,54 @@ func appendCabalContinuation(info *cabalInfo, currentField, trimmed string) {
 	}
 }
 
-func parsePreferredVersions(content string) []string {
-	// Parse the preferred versions format
-	// Format: "normal-versions: 1.0.0, 2.0.0, ..."
-	var versions []string
+// preferredVersions is the /package/{name}/preferred.json response. Without
+// the .json the same path answers with an HTML page.
+type preferredVersions struct {
+	Normal     []string `json:"normal-version"`
+	Deprecated []string `json:"deprecated-version"`
+}
 
-	lines := strings.Split(content, "\n")
-	for _, line := range lines {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "normal-versions:") {
-			versionStr := strings.TrimPrefix(line, "normal-versions:")
-			parts := strings.Split(versionStr, ",")
-			for _, p := range parts {
-				v := strings.TrimSpace(p)
-				if v != "" {
-					versions = append(versions, v)
-				}
-			}
+// Both lists come back sorted newest first.
+func parsePreferredVersions(content []byte) (*preferredVersions, error) {
+	var p preferredVersions
+	if err := json.Unmarshal(content, &p); err != nil {
+		return nil, fmt.Errorf("decoding preferred versions: %w", err)
+	}
+	for _, list := range [][]string{p.Normal, p.Deprecated} {
+		sort.SliceStable(list, func(i, j int) bool {
+			return compareVersions(list[i], list[j]) > 0
+		})
+	}
+	return &p, nil
+}
+
+func (r *Registry) fetchPreferred(ctx context.Context, name string) (*preferredVersions, error) {
+	url := fmt.Sprintf("%s/package/%s/preferred.json", r.baseURL, name)
+	body, err := r.client.GetBody(ctx, url)
+	if err != nil {
+		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
+			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name}
 		}
+		return nil, err
 	}
 
-	// Sort versions in descending order (newest first)
-	sort.Slice(versions, func(i, j int) bool {
-		return compareVersions(versions[i], versions[j]) > 0
-	})
+	p, err := parsePreferredVersions(body)
+	if err != nil {
+		return nil, err
+	}
+	if len(p.Normal) == 0 && len(p.Deprecated) == 0 {
+		return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name}
+	}
+	return p, nil
+}
 
-	return versions
+// latest returns the newest version that is not deprecated, or the newest
+// deprecated one when that is all there is.
+func latest(p *preferredVersions) string {
+	if len(p.Normal) > 0 {
+		return p.Normal[0]
+	}
+	return p.Deprecated[0]
 }
 
 func compareVersions(a, b string) int {
@@ -302,25 +314,29 @@ func compareVersions(a, b string) int {
 }
 
 func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Version, error) {
-	// Get the list of versions
-	infoURL := fmt.Sprintf("%s/package/%s/preferred", r.baseURL, name)
-	body, err := r.client.GetBody(ctx, infoURL)
+	p, err := r.fetchPreferred(ctx, name)
 	if err != nil {
-		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
-			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name}
-		}
 		return nil, err
 	}
 
-	versionStrings := parsePreferredVersions(string(body))
-	if len(versionStrings) == 0 {
-		return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name}
+	versionStrings := make([]string, 0, len(p.Normal)+len(p.Deprecated))
+	versionStrings = append(versionStrings, p.Normal...)
+	versionStrings = append(versionStrings, p.Deprecated...)
+	sort.SliceStable(versionStrings, func(i, j int) bool {
+		return compareVersions(versionStrings[i], versionStrings[j]) > 0
+	})
+	deprecated := make(map[string]bool, len(p.Deprecated))
+	for _, v := range p.Deprecated {
+		deprecated[v] = true
 	}
 
 	// Fetch upload times for each version
 	versions := make([]core.Version, len(versionStrings))
 	for i, v := range versionStrings {
 		versions[i] = core.Version{Number: v}
+		if deprecated[v] {
+			versions[i].Status = core.StatusDeprecated
+		}
 
 		// Try to get upload info
 		uploadURL := fmt.Sprintf("%s/package/%s-%s/upload-time", r.baseURL, name, v)
