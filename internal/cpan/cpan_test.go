@@ -15,19 +15,7 @@ import (
 	"github.com/git-pkgs/registries/internal/core"
 )
 
-// newFixtureServer stands in for fastapi.metacpan.org. The files in testdata
-// were recorded from it, with the dependencies cut down to a few and the
-// fields of a release to those the adapter reads:
-//
-//   - release.Moose and release.JSON-MaybeXS are /v1/release/{distribution},
-//     which describes the newest release as a flat object.
-//   - search.* are the results of the release search for one version.
-//   - author.ETHER is /v1/author/ETHER.
-//
-// module.LWP-UserAgent is /v1/module/LWP::UserAgent, which names the distribution
-// libwww-perl. Like MetaCPAN it answers 404 on /v1/release/{distribution}-{version}, which
-// is what the adapter used to request, and a search for a release that does not
-// exist has no hits.
+// newFixtureServer stands in for fastapi.metacpan.org; the files in testdata are recorded responses.
 func newFixtureServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	search := regexp.MustCompile(`^distribution:"(.*)" AND version:"(.*)"$`)
@@ -53,6 +41,7 @@ func newFixtureServer(t *testing.T) *httptest.Server {
 			m := search.FindStringSubmatch(r.URL.Query().Get("q"))
 			if m == nil {
 				t.Errorf("unexpected query %q", r.URL.Query().Get("q"))
+				return
 			}
 			file := "search." + m[1] + "-" + m[2] + ".json"
 			if _, err := os.Stat(filepath.Join("testdata", file)); err != nil {
@@ -255,7 +244,6 @@ func TestFetchDependenciesNotFound(t *testing.T) {
 }
 
 func TestFetchDependenciesOnlyTakesTheExactRelease(t *testing.T) {
-	// The search matches words, so hits can be other releases
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"hits":{"total":3,"hits":[
 			{"_source":{"distribution":"Foo","version":"1.0.1","dependency":[{"module":"Wrong::One","phase":"runtime","relationship":"requires","version":"0"}]}},
@@ -417,5 +405,25 @@ func TestModuleWithoutDistributionIsNotFound(t *testing.T) {
 	want := []string{"/v1/release/Foo-Bar", "/v1/module/Foo::Bar"}
 	if !slices.Equal(*paths, want) {
 		t.Errorf("requests = %v, want %v and no request for an empty distribution", *paths, want)
+	}
+}
+
+func TestSingleWordModuleIsLookedUpAsAModule(t *testing.T) {
+	release, err := os.ReadFile(filepath.Join("testdata", "release.libwww-perl.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg, paths := recorder(t, map[string]string{
+		"/v1/module/LWP":          `{"name":"LWP.pm","distribution":"libwww-perl"}`,
+		"/v1/release/libwww-perl": string(release),
+	})
+
+	pkg, err := reg.FetchPackage(context.Background(), "LWP")
+	if err != nil || pkg.Name != "libwww-perl" {
+		t.Fatalf("FetchPackage(LWP) = %+v, %v, want libwww-perl", pkg, err)
+	}
+	want := []string{"/v1/release/LWP", "/v1/module/LWP", "/v1/release/libwww-perl"}
+	if !slices.Equal(*paths, want) {
+		t.Errorf("requests = %v, want %v", *paths, want)
 	}
 }

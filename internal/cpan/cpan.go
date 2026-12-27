@@ -50,9 +50,7 @@ func (r *Registry) URLs() core.URLBuilder { //nolint:ireturn
 	return r.urls
 }
 
-// distributionResponse is a release as MetaCPAN describes it. For a release
-// the name is that of the release, such as Moose-2.4001. The module endpoint
-// describes a file of it instead, with a name such as Moose.pm.
+// distributionResponse is a release as MetaCPAN describes it; the module endpoint names a file of it instead.
 type distributionResponse struct {
 	Name         string   `json:"name"`
 	Distribution string   `json:"distribution"`
@@ -115,13 +113,11 @@ func distributionName(name string) string {
 	return strings.ReplaceAll(name, "::", "-")
 }
 
-// fetchLatest downloads the newest release of a distribution. A name written
-// as a module, such as LWP::UserAgent, that is not the name of a distribution is
-// looked up as a module to find the distribution that has it, libwww-perl.
+// fetchLatest downloads the newest release of a distribution, or of the one that has the module of that name.
 func (r *Registry) fetchLatest(ctx context.Context, name string) (*distributionResponse, error) {
 	resp, err := r.fetchRelease(ctx, name, distributionName(name))
 	var notFound *core.NotFoundError
-	if !errors.As(err, &notFound) || !strings.Contains(name, "::") {
+	if !errors.As(err, &notFound) || strings.Contains(name, "-") {
 		return resp, err
 	}
 
@@ -240,17 +236,14 @@ func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Versi
 	return versions, nil
 }
 
-// queryTerm quotes a value for the query of the release search, so that a
-// version such as 1.004_001 or v1.2.3-TRIAL is not read as query syntax.
+// queryTerm quotes a value for the query of the release search.
 func queryTerm(value string) string {
 	value = strings.ReplaceAll(value, `\`, `\\`)
 	value = strings.ReplaceAll(value, `"`, `\"`)
 	return `"` + value + `"`
 }
 
-// FetchDependencies finds the release by distribution and version, whichever
-// author uploaded it, so that releases that are no longer the newest are found
-// as well. The search result already holds the dependencies.
+// FetchDependencies finds the release by distribution and version, whichever author uploaded it.
 func (r *Registry) FetchDependencies(ctx context.Context, name, version string) ([]core.Dependency, error) {
 	distName := distributionName(name)
 	params := neturl.Values{}
@@ -267,7 +260,6 @@ func (r *Registry) FetchDependencies(ctx context.Context, name, version string) 
 		return nil, err
 	}
 
-	// The search matches words, so make sure that this is the release asked for
 	var resp *releaseInfo
 	for i := range search.Hits.Hits {
 		hit := &search.Hits.Hits[i].Source
