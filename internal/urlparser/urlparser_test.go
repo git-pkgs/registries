@@ -109,6 +109,29 @@ func TestParse(t *testing.T) {
 	}
 }
 
+func TestParseNestedRepositoryPaths(t *testing.T) {
+	tests := []struct{ input, want string }{
+		{"https://cs.opensource.google/go/x/text", "https://cs.opensource.google/go/x/text"},
+		{"https://cs.opensource.google/go/x/net", "https://cs.opensource.google/go/x/net"},
+		{"https://cs.opensource.google/go/x/crypto", "https://cs.opensource.google/go/x/crypto"},
+		{"https://gitbox.apache.org/repos/asf/commons-lang3.git", "https://gitbox.apache.org/repos/asf/commons-lang3"},
+		{"scm:git:https://gitbox.apache.org/repos/asf/commons-compress.git", "https://gitbox.apache.org/repos/asf/commons-compress"},
+		{"https://gitbox.apache.org/repos/asf/commons-collections4.git", "https://gitbox.apache.org/repos/asf/commons-collections4"},
+		{"https://github.com/owner/repo/tree/main/subdir", "https://github.com/owner/repo"},
+		{"https://git.example.org/go/x/text", "https://git.example.org/go/x"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.input, func(t *testing.T) {
+			if got := Parse(tt.input); got != tt.want {
+				t.Errorf("Parse(%q) = %q, want %q", tt.input, got, tt.want)
+			}
+			if got := ParseURL(tt.input).String(); got != tt.want {
+				t.Errorf("ParseURL(%q).String() = %q, want %q", tt.input, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestExtractOwnerRepo(t *testing.T) {
 	tests := []struct {
 		input string

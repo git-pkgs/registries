@@ -306,6 +306,17 @@ func ExtractOwnerRepo(rawURL string) string {
 		return ""
 	}
 
+	// These hosts use a fixed two-segment prefix before the repository
+	// name, unlike owner/repo forges. Keep the identifying third segment.
+	host := ExtractHost(rawURL)
+	if (strings.EqualFold(host, "cs.opensource.google") && strings.HasPrefix(path, "go/x/")) ||
+		(strings.EqualFold(host, "gitbox.apache.org") && strings.HasPrefix(path, "repos/asf/")) {
+		parts := strings.SplitN(path, "/", 4)
+		if len(parts) >= 3 && parts[2] != "" {
+			return strings.Join(parts[:3], "/")
+		}
+	}
+
 	// Find first and second /
 	firstSlash := strings.Index(path, "/")
 	if firstSlash == -1 {
