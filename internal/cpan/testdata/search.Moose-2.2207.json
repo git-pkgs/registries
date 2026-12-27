@@ -1,0 +1,76 @@
+{
+ "_shards": {
+  "failed": 0,
+  "skipped": 0,
+  "successful": 1,
+  "total": 1
+ },
+ "hits": {
+  "hits": [
+   {
+    "_id": "k9kSzctWvhapRc6FG_Vwn52S93k",
+    "_index": "release_01",
+    "_score": 19.81368,
+    "_source": {
+     "author": "ETHER",
+     "dependency": [
+      {
+       "module": "Test::More",
+       "phase": "test",
+       "relationship": "requires",
+       "version": "0.96"
+      },
+      {
+       "module": "Dist::Zilla::Plugin::Run::AfterRelease",
+       "phase": "develop",
+       "relationship": "suggests",
+       "version": "0.030"
+      },
+      {
+       "module": "MooseX::MarkAsMethods",
+       "phase": "develop",
+       "relationship": "requires",
+       "version": "0"
+      },
+      {
+       "module": "Sub::Exporter",
+       "phase": "runtime",
+       "relationship": "requires",
+       "version": "0.980"
+      },
+      {
+       "module": "perl",
+       "phase": "runtime",
+       "relationship": "requires",
+       "version": "5.008003"
+      },
+      {
+       "module": "Class::Load",
+       "phase": "runtime",
+       "relationship": "requires",
+       "version": "0.09"
+      },
+      {
+       "module": "ExtUtils::MakeMaker",
+       "phase": "configure",
+       "relationship": "requires",
+       "version": "0"
+      },
+      {
+       "module": "perl",
+       "phase": "configure",
+       "relationship": "requires",
+       "version": "5.008003"
+      }
+     ],
+     "distribution": "Moose",
+     "name": "Moose-2.2207",
+     "version": "2.2207"
+    }
+   }
+  ],
+  "max_score": 19.81368,
+  "total": 1
+ },
+ "timed_out": false
+}

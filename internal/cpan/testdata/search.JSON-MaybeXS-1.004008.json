@@ -1,0 +1,76 @@
+{
+ "_shards": {
+  "failed": 0,
+  "skipped": 0,
+  "successful": 1,
+  "total": 1
+ },
+ "hits": {
+  "hits": [
+   {
+    "_id": "cdOojILP_jmIBnF_youWO79Nhuw",
+    "_index": "release_01",
+    "_score": 21.603745,
+    "_source": {
+     "author": "ETHER",
+     "dependency": [
+      {
+       "module": "Scalar::Util",
+       "phase": "runtime",
+       "relationship": "requires",
+       "version": "0"
+      },
+      {
+       "module": "JSON::PP",
+       "phase": "runtime",
+       "relationship": "requires",
+       "version": "2.27300"
+      },
+      {
+       "module": "Carp",
+       "phase": "runtime",
+       "relationship": "requires",
+       "version": "0"
+      },
+      {
+       "module": "perl",
+       "phase": "runtime",
+       "relationship": "requires",
+       "version": "5.006"
+      },
+      {
+       "module": "Cpanel::JSON::XS",
+       "phase": "runtime",
+       "relationship": "recommends",
+       "version": "2.3310"
+      },
+      {
+       "module": "Test::More",
+       "phase": "test",
+       "relationship": "requires",
+       "version": "0.88"
+      },
+      {
+       "module": "Test::Needs",
+       "phase": "test",
+       "relationship": "requires",
+       "version": "0.002006"
+      },
+      {
+       "module": "ExtUtils::MakeMaker",
+       "phase": "configure",
+       "relationship": "requires",
+       "version": "0"
+      }
+     ],
+     "distribution": "JSON-MaybeXS",
+     "name": "JSON-MaybeXS-1.004008",
+     "version": "1.004008"
+    }
+   }
+  ],
+  "max_score": 21.603745,
+  "total": 1
+ },
+ "timed_out": false
+}

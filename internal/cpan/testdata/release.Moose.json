@@ -1,0 +1,86 @@
+{
+ "abstract": "A postmodern object system for Perl 5",
+ "archive": "Moose-2.4001.tar.gz",
+ "author": "ETHER",
+ "authorized": true,
+ "changes_file": "Changes",
+ "checksum_md5": "48a509a49c2d40d3ab3912e4cb7700b0",
+ "checksum_sha256": "1dbb6157b0c655ae5ee6b5e4225651fc3ea505e6fd8c972d2f1d2612913a513e",
+ "date": "2026-10-01T00:35:44",
+ "dependency": [
+  {
+   "module": "JSON::PP",
+   "phase": "configure",
+   "relationship": "suggests",
+   "version": "2.27300"
+  },
+  {
+   "module": "ExtUtils::MakeMaker",
+   "phase": "configure",
+   "relationship": "requires",
+   "version": "0"
+  },
+  {
+   "module": "Test::More",
+   "phase": "test",
+   "relationship": "requires",
+   "version": "0.96"
+  },
+  {
+   "module": "Sub::Exporter",
+   "phase": "runtime",
+   "relationship": "requires",
+   "version": "0.980"
+  },
+  {
+   "module": "Class::Load",
+   "phase": "runtime",
+   "relationship": "requires",
+   "version": "0.09"
+  },
+  {
+   "module": "perl",
+   "phase": "runtime",
+   "relationship": "requires",
+   "version": "5.008003"
+  },
+  {
+   "module": "Test::Pod",
+   "phase": "develop",
+   "relationship": "requires",
+   "version": "1.41"
+  },
+  {
+   "module": "CPAN::Meta",
+   "phase": "test",
+   "relationship": "recommends",
+   "version": "2.120900"
+  }
+ ],
+ "deprecated": false,
+ "distribution": "Moose",
+ "download_url": "https://cpan.metacpan.org/authors/id/E/ET/ETHER/Moose-2.4001.tar.gz",
+ "first": false,
+ "id": "JP4Nh0ykYAh7_whWxJBbd_pnXIE",
+ "license": [
+  "perl_5"
+ ],
+ "main_module": "Moose",
+ "maturity": "released",
+ "name": "Moose-2.4001",
+ "resources": {
+  "bugtracker": {
+   "mailto": "bug-Moose@rt.cpan.org",
+   "web": "https://rt.cpan.org/Dist/Display.html?Name=Moose"
+  },
+  "homepage": "http://moose.perl.org/",
+  "repository": {
+   "type": "git",
+   "url": "git://github.com/moose/Moose.git",
+   "web": "https://github.com/moose/Moose"
+  }
+ },
+ "status": "latest",
+ "version": "2.4001",
+ "version_numified": 2.4001
+}

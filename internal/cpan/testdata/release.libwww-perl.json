@@ -1,0 +1,55 @@
+{
+ "abstract": "The World-Wide Web library for Perl",
+ "archive": "libwww-perl-6.83.tar.gz",
+ "author": "OALDERS",
+ "authorized": true,
+ "changes_file": "Changes",
+ "checksum_md5": "dfca8f917f4727ddbdf3d81d0979172f",
+ "checksum_sha256": "e75f0fa9d3c6f0daf5a5a72fa9f8b1c9c0d23e3a84a8522ccb4f835232b95505",
+ "date": "2026-05-12T11:43:11",
+ "dependency": [
+  {
+   "module": "warnings",
+   "phase": "runtime",
+   "relationship": "requires",
+   "version": "0"
+  },
+  {
+   "module": "Net::FTP",
+   "phase": "runtime",
+   "relationship": "requires",
+   "version": "2.58"
+  },
+  {
+   "module": "LWP::MediaTypes",
+   "phase": "runtime",
+   "relationship": "requires",
+   "version": "6"
+  }
+ ],
+ "deprecated": false,
+ "distribution": "libwww-perl",
+ "download_url": "https://cpan.metacpan.org/authors/id/O/OA/OALDERS/libwww-perl-6.83.tar.gz",
+ "first": false,
+ "id": "o9tIxCpxo65xd8xoAbXr1XpkSH0",
+ "license": [
+  "perl_5"
+ ],
+ "main_module": "LWP",
+ "maturity": "released",
+ "name": "libwww-perl-6.83",
+ "resources": {
+  "bugtracker": {
+   "web": "https://github.com/libwww-perl/libwww-perl/issues"
+  },
+  "homepage": "https://github.com/libwww-perl/libwww-perl",
+  "repository": {
+   "type": "git",
+   "url": "https://github.com/libwww-perl/libwww-perl.git",
+   "web": "https://github.com/libwww-perl/libwww-perl"
+  }
+ },
+ "status": "latest",
+ "version": "6.83",
+ "version_numified": 6.83
+}

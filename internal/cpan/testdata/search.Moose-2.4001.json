@@ -1,0 +1,82 @@
+{
+ "_shards": {
+  "failed": 0,
+  "skipped": 0,
+  "successful": 1,
+  "total": 1
+ },
+ "hits": {
+  "hits": [
+   {
+    "_id": "JP4Nh0ykYAh7_whWxJBbd_pnXIE",
+    "_index": "release_01",
+    "_score": 19.81368,
+    "_source": {
+     "author": "ETHER",
+     "dependency": [
+      {
+       "module": "JSON::PP",
+       "phase": "configure",
+       "relationship": "suggests",
+       "version": "2.27300"
+      },
+      {
+       "module": "ExtUtils::MakeMaker",
+       "phase": "configure",
+       "relationship": "requires",
+       "version": "0"
+      },
+      {
+       "module": "perl",
+       "phase": "configure",
+       "relationship": "requires",
+       "version": "5.008003"
+      },
+      {
+       "module": "Test::More",
+       "phase": "test",
+       "relationship": "requires",
+       "version": "0.96"
+      },
+      {
+       "module": "CPAN::Meta",
+       "phase": "test",
+       "relationship": "recommends",
+       "version": "2.120900"
+      },
+      {
+       "module": "Sub::Exporter",
+       "phase": "runtime",
+       "relationship": "requires",
+       "version": "0.980"
+      },
+      {
+       "module": "Class::Load",
+       "phase": "runtime",
+       "relationship": "requires",
+       "version": "0.09"
+      },
+      {
+       "module": "perl",
+       "phase": "runtime",
+       "relationship": "requires",
+       "version": "5.008003"
+      },
+      {
+       "module": "Algorithm::C3",
+       "phase": "develop",
+       "relationship": "requires",
+       "version": "0"
+      }
+     ],
+     "distribution": "Moose",
+     "name": "Moose-2.4001",
+     "version": "2.4001"
+    }
+   }
+  ],
+  "max_score": 19.81368,
+  "total": 1
+ },
+ "timed_out": false
+}

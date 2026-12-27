@@ -3,71 +3,143 @@ package cpan
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
 	"testing"
 
 	"github.com/git-pkgs/registries/internal/core"
 )
 
-func TestFetchPackage(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/module/Moose" {
-			t.Errorf("unexpected path: %s", r.URL.Path)
-			w.WriteHeader(404)
+// newFixtureServer stands in for fastapi.metacpan.org. The files in testdata
+// were recorded from it, with the dependencies cut down to a few and the
+// fields of a release to those the adapter reads:
+//
+//   - release.Moose and release.JSON-MaybeXS are /v1/release/{distribution},
+//     which describes the newest release as a flat object.
+//   - search.* are the results of the release search for one version.
+//   - author.ETHER is /v1/author/ETHER.
+//
+// module.LWP-UserAgent is /v1/module/LWP::UserAgent, which names the distribution
+// libwww-perl. Like MetaCPAN it answers 404 on /v1/release/{distribution}-{version}, which
+// is what the adapter used to request, and a search for a release that does not
+// exist has no hits.
+func newFixtureServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	search := regexp.MustCompile(`^distribution:"(.*)" AND version:"(.*)"$`)
+	serve := func(w http.ResponseWriter, file string) {
+		data, err := os.ReadFile(filepath.Join("testdata", file))
+		if err != nil {
+			t.Errorf("reading %s: %v", file, err)
+			w.WriteHeader(http.StatusNotFound)
 			return
 		}
+		_, _ = w.Write(data)
+	}
 
-		resp := distributionResponse{
-			Name:     "Moose",
-			Abstract: "A postmodern object system for Perl 5",
-			Version:  "2.2201",
-			License:  []string{"perl_5"},
-			Author:   "ETHER",
-			Resources: struct {
-				Homepage   string `json:"homepage"`
-				Repository struct {
-					URL  string `json:"url"`
-					Web  string `json:"web"`
-					Type string `json:"type"`
-				} `json:"repository"`
-				Bugtracker struct {
-					Web string `json:"web"`
-				} `json:"bugtracker"`
-			}{
-				Homepage: "https://metacpan.org/release/Moose",
-				Repository: struct {
-					URL  string `json:"url"`
-					Web  string `json:"web"`
-					Type string `json:"type"`
-				}{
-					Web: "https://github.com/moose/Moose",
-				},
-			},
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/release/Moose", "/v1/release/JSON-MaybeXS", "/v1/release/libwww-perl":
+			serve(w, "release."+filepath.Base(r.URL.Path)+".json")
+		case "/v1/module/LWP::UserAgent":
+			serve(w, "module.LWP-UserAgent.json")
+		case "/v1/author/ETHER":
+			serve(w, "author.ETHER.json")
+		case "/v1/release/_search":
+			m := search.FindStringSubmatch(r.URL.Query().Get("q"))
+			if m == nil {
+				t.Errorf("unexpected query %q", r.URL.Query().Get("q"))
+			}
+			file := "search." + m[1] + "-" + m[2] + ".json"
+			if _, err := os.Stat(filepath.Join("testdata", file)); err != nil {
+				_, _ = w.Write([]byte(`{"hits":{"total":0,"hits":[]}}`))
+				return
+			}
+			serve(w, file)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"message":"Not found","code":404}`))
 		}
-
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(resp)
 	}))
-	defer server.Close()
+	t.Cleanup(server.Close)
+	return server
+}
 
-	reg := New(server.URL, core.DefaultClient())
+func TestFetchPackage(t *testing.T) {
+	reg := New(newFixtureServer(t).URL, core.DefaultClient())
+
 	pkg, err := reg.FetchPackage(context.Background(), "Moose")
 	if err != nil {
 		t.Fatalf("FetchPackage failed: %v", err)
 	}
-
+	// The module endpoint describes the file Moose.pm. The package is the distribution.
 	if pkg.Name != "Moose" {
-		t.Errorf("expected name 'Moose', got %q", pkg.Name)
+		t.Errorf("Name = %q, want Moose", pkg.Name)
 	}
-	if pkg.Description != "A postmodern object system for Perl 5" {
-		t.Errorf("unexpected description: %q", pkg.Description)
+	if pkg.Description != "A postmodern object system for Perl 5" || pkg.Licenses != "perl_5" || pkg.LatestVersion != "2.4001" {
+		t.Errorf("FetchPackage = %+v", pkg)
 	}
-	if pkg.Repository != "https://github.com/moose/Moose" {
-		t.Errorf("unexpected repository: %q", pkg.Repository)
+	if pkg.Repository != "https://github.com/moose/Moose" || pkg.Homepage != "http://moose.perl.org/" {
+		t.Errorf("Repository = %q, Homepage = %q", pkg.Repository, pkg.Homepage)
 	}
-	if pkg.Licenses != "perl_5" {
-		t.Errorf("unexpected licenses: %q", pkg.Licenses)
+	if pkg.Metadata["author"] != "ETHER" || pkg.Metadata["bugtracker"] != "https://rt.cpan.org/Dist/Display.html?Name=Moose" {
+		t.Errorf("Metadata = %v", pkg.Metadata)
+	}
+
+	pkg, err = reg.FetchPackage(context.Background(), "JSON-MaybeXS")
+	if err != nil || pkg.Name != "JSON-MaybeXS" || pkg.Description == "" || pkg.LatestVersion != "1.004008" {
+		t.Errorf("FetchPackage(JSON-MaybeXS) = %+v, %v", pkg, err)
+	}
+}
+
+func TestFetchPackageResolvesAModuleToItsDistribution(t *testing.T) {
+	reg := New(newFixtureServer(t).URL, core.DefaultClient())
+
+	// LWP::UserAgent is a module of the distribution libwww-perl
+	pkg, err := reg.FetchPackage(context.Background(), "LWP::UserAgent")
+	if err != nil {
+		t.Fatalf("FetchPackage failed: %v", err)
+	}
+	if pkg.Name != "libwww-perl" || pkg.LatestVersion != "6.83" || pkg.Description != "The World-Wide Web library for Perl" {
+		t.Errorf("FetchPackage(LWP::UserAgent) = %+v", pkg)
+	}
+	maintainers, err := reg.FetchMaintainers(context.Background(), "LWP::UserAgent")
+	if err != nil || len(maintainers) != 1 || maintainers[0].Login != "OALDERS" {
+		t.Errorf("FetchMaintainers(LWP::UserAgent) = %+v, %v", maintainers, err)
+	}
+
+	var notFound *core.NotFoundError
+	if _, err := reg.FetchPackage(context.Background(), "No::Such::Module"); !errors.As(err, &notFound) || notFound.Name != "No::Such::Module" {
+		t.Errorf("unknown module err = %v, want NotFoundError", err)
+	}
+}
+
+func TestModuleIsOnlyLookedUpWhenTheDistributionIsMissing(t *testing.T) {
+	var paths []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		_, _ = w.Write([]byte(`{"distribution":"JSON-MaybeXS","version":"1"}`))
+	}))
+	defer server.Close()
+
+	if _, err := New(server.URL, core.DefaultClient()).FetchPackage(context.Background(), "JSON::MaybeXS"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(paths, []string{"/v1/release/JSON-MaybeXS"}) {
+		t.Errorf("requests = %v, want one release request", paths)
+	}
+}
+
+func TestFetchPackageAcceptsModuleSyntax(t *testing.T) {
+	reg := New(newFixtureServer(t).URL, core.DefaultClient())
+
+	pkg, err := reg.FetchPackage(context.Background(), "JSON::MaybeXS")
+	if err != nil || pkg.Name != "JSON-MaybeXS" {
+		t.Errorf("FetchPackage(JSON::MaybeXS) = %+v, %v", pkg, err)
 	}
 }
 
@@ -117,101 +189,159 @@ func TestFetchVersions(t *testing.T) {
 }
 
 func TestFetchDependencies(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/release/Moose-2.2201" {
-			w.WriteHeader(404)
-			return
-		}
+	reg := New(newFixtureServer(t).URL, core.DefaultClient())
 
-		resp := distributionResponse{
-			Name:    "Moose",
-			Version: "2.2201",
-			Dependency: []dependencyInfo{
-				{Module: "perl", Version: "5.008003", Phase: "runtime", Relationship: "requires"},
-				{Module: "Carp", Version: "1.22", Phase: "runtime", Relationship: "requires"},
-				{Module: "Class::Load", Version: "0.09", Phase: "runtime", Relationship: "requires"},
-				{Module: "Test::More", Version: "0.88", Phase: "test", Relationship: "requires"},
-				{Module: "Test::Fatal", Version: "0.001", Phase: "test", Relationship: "recommends"},
-			},
+	type dep struct {
+		scope    core.Scope
+		optional bool
+		req      string
+	}
+	collect := func(version string) map[string]dep {
+		deps, err := reg.FetchDependencies(context.Background(), "Moose", version)
+		if err != nil {
+			t.Fatalf("FetchDependencies(%s) failed: %v", version, err)
 		}
-		_ = json.NewEncoder(w).Encode(resp)
+		got := map[string]dep{}
+		for _, d := range deps {
+			got[d.Name+"/"+string(d.Scope)] = dep{d.Scope, d.Optional, d.Requirements}
+		}
+		return got
+	}
+
+	// 2.4001 is the newest release and 2.2207 an older one. Both are found
+	// although /v1/release/Moose-2.4001 answers 404.
+	got := collect("2.4001")
+	want := map[string]dep{
+		"Class::Load/runtime":       {core.Runtime, false, "0.09"},
+		"Sub::Exporter/runtime":     {core.Runtime, false, "0.980"},
+		"Test::More/test":           {core.Test, false, "0.96"},
+		"CPAN::Meta/optional":       {core.Optional, true, "2.120900"},
+		"ExtUtils::MakeMaker/build": {core.Build, false, "0"},
+		"JSON::PP/optional":         {core.Optional, true, "2.27300"},
+		"Algorithm::C3/development": {core.Development, false, "0"},
+	}
+	for k, w := range want {
+		if got[k] != w {
+			t.Errorf("2.4001 %s = %+v, want %+v", k, got[k], w)
+		}
+	}
+	for k := range got {
+		if k == "perl/runtime" || k == "perl/build" {
+			t.Errorf("perl itself is listed as a dependency: %s", k)
+		}
+	}
+
+	old := collect("2.2207")
+	if _, ok := old["MooseX::MarkAsMethods/development"]; !ok {
+		t.Errorf("2.2207 misses a dependency that only that release has: %v", old)
+	}
+	if _, ok := old["Algorithm::C3/development"]; ok {
+		t.Errorf("2.2207 has a dependency of the newer release: %v", old)
+	}
+}
+
+func TestFetchDependenciesNotFound(t *testing.T) {
+	reg := New(newFixtureServer(t).URL, core.DefaultClient())
+
+	var notFound *core.NotFoundError
+	_, err := reg.FetchDependencies(context.Background(), "Moose", "9.9999")
+	if !errors.As(err, &notFound) || notFound.Version != "9.9999" {
+		t.Errorf("unknown version err = %v, want NotFoundError for the version", err)
+	}
+	_, err = reg.FetchDependencies(context.Background(), "No-Such-Dist", "1.0")
+	if !errors.As(err, &notFound) {
+		t.Errorf("unknown distribution err = %v, want NotFoundError", err)
+	}
+}
+
+func TestFetchDependenciesOnlyTakesTheExactRelease(t *testing.T) {
+	// The search matches words, so hits can be other releases
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"hits":{"total":3,"hits":[
+			{"_source":{"distribution":"Foo","version":"1.0.1","dependency":[{"module":"Wrong::One","phase":"runtime","relationship":"requires","version":"0"}]}},
+			{"_source":{"distribution":"Foo-Bar","version":"1.0","dependency":[{"module":"Wrong::Two","phase":"runtime","relationship":"requires","version":"0"}]}},
+			{"_source":{"distribution":"Foo","version":"1.0","dependency":[{"module":"Right","phase":"runtime","relationship":"requires","version":"0"}]}}]}}`))
 	}))
 	defer server.Close()
 
-	reg := New(server.URL, core.DefaultClient())
-	deps, err := reg.FetchDependencies(context.Background(), "Moose", "2.2201")
-	if err != nil {
-		t.Fatalf("FetchDependencies failed: %v", err)
+	deps, err := New(server.URL, core.DefaultClient()).FetchDependencies(context.Background(), "Foo", "1.0")
+	if err != nil || len(deps) != 1 || deps[0].Name != "Right" {
+		t.Errorf("deps = %+v, %v, want only Right", deps, err)
 	}
+}
 
-	// Should have 4 deps (perl is filtered out)
-	if len(deps) != 4 {
-		t.Fatalf("expected 4 dependencies, got %d", len(deps))
+func TestQueryTerm(t *testing.T) {
+	tests := map[string]string{
+		"2.4001":         `"2.4001"`,
+		"1.004_001":      `"1.004_001"`,
+		"v1.2.3-TRIAL":   `"v1.2.3-TRIAL"`,
+		`a"b`:            `"a\"b"`,
+		`a\b`:            `"a\\b"`,
+		`1 OR version:2`: `"1 OR version:2"`,
 	}
+	for in, want := range tests {
+		if got := queryTerm(in); got != want {
+			t.Errorf("queryTerm(%q) = %s, want %s", in, got, want)
+		}
+	}
+}
 
-	scopeMap := make(map[string]core.Scope)
-	optMap := make(map[string]bool)
-	for _, d := range deps {
-		scopeMap[d.Name] = d.Scope
-		optMap[d.Name] = d.Optional
-	}
+func TestFetchDependenciesQuotesTheVersion(t *testing.T) {
+	var query string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.Query().Get("q")
+		_, _ = w.Write([]byte(`{"hits":{"total":0,"hits":[]}}`))
+	}))
+	defer server.Close()
 
-	if scopeMap["Carp"] != core.Runtime {
-		t.Errorf("expected runtime scope for Carp, got %q", scopeMap["Carp"])
-	}
-	if scopeMap["Test::More"] != core.Test {
-		t.Errorf("expected test scope for Test::More, got %q", scopeMap["Test::More"])
-	}
-	if scopeMap["Test::Fatal"] != core.Optional {
-		t.Errorf("expected optional scope for Test::Fatal, got %q", scopeMap["Test::Fatal"])
-	}
-	if !optMap["Test::Fatal"] {
-		t.Error("expected Test::Fatal to be optional")
+	_, _ = New(server.URL, core.DefaultClient()).FetchDependencies(context.Background(), "Foo::Bar", `1.0" OR distribution:"X`)
+	if want := `distribution:"Foo-Bar" AND version:"1.0\" OR distribution:\"X"`; query != want {
+		t.Errorf("query = %s, want %s", query, want)
 	}
 }
 
 func TestFetchMaintainers(t *testing.T) {
-	mux := http.NewServeMux()
+	reg := New(newFixtureServer(t).URL, core.DefaultClient())
 
-	mux.HandleFunc("/v1/module/Moose", func(w http.ResponseWriter, r *http.Request) {
-		resp := distributionResponse{
-			Name:   "Moose",
-			Author: "ETHER",
-		}
-		_ = json.NewEncoder(w).Encode(resp)
-	})
-
-	mux.HandleFunc("/v1/author/ETHER", func(w http.ResponseWriter, r *http.Request) {
-		resp := authorResponse{
-			PAUSEID: "ETHER",
-			Name:    "Karen Etheridge",
-			Email:   []string{"ether@cpan.org"},
-			Website: []string{"https://metacpan.org/author/ETHER"},
-		}
-		_ = json.NewEncoder(w).Encode(resp)
-	})
-
-	server := httptest.NewServer(mux)
-	defer server.Close()
-
-	reg := New(server.URL, core.DefaultClient())
 	maintainers, err := reg.FetchMaintainers(context.Background(), "Moose")
 	if err != nil {
 		t.Fatalf("FetchMaintainers failed: %v", err)
 	}
-
 	if len(maintainers) != 1 {
 		t.Fatalf("expected 1 maintainer, got %d", len(maintainers))
 	}
+	m := maintainers[0]
+	if m.Login != "ETHER" || m.Name != "Karen Etheridge" || m.Email != "ether@cpan.org" || m.URL != "https://github.com/karenetheridge" {
+		t.Errorf("maintainer = %+v", m)
+	}
+}
 
-	if maintainers[0].Login != "ETHER" {
-		t.Errorf("expected login 'ETHER', got %q", maintainers[0].Login)
+func TestFetchMaintainersWithoutAuthorRecord(t *testing.T) {
+	// The author is known from the release even if the author record is missing
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/release/Foo" {
+			_, _ = w.Write([]byte(`{"distribution":"Foo","author":"SOMEONE"}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer server.Close()
+
+	maintainers, err := New(server.URL, core.NewClient(core.WithMaxRetries(0))).FetchMaintainers(context.Background(), "Foo")
+	if err != nil || len(maintainers) != 1 || maintainers[0].Login != "SOMEONE" {
+		t.Errorf("maintainers = %+v, %v", maintainers, err)
 	}
-	if maintainers[0].Name != "Karen Etheridge" {
-		t.Errorf("expected name 'Karen Etheridge', got %q", maintainers[0].Name)
+}
+
+func TestNotFound(t *testing.T) {
+	reg := New(newFixtureServer(t).URL, core.DefaultClient())
+
+	var notFound *core.NotFoundError
+	if _, err := reg.FetchPackage(context.Background(), "No-Such-Dist"); !errors.As(err, &notFound) {
+		t.Errorf("FetchPackage err = %v, want NotFoundError", err)
 	}
-	if maintainers[0].Email != "ether@cpan.org" {
-		t.Errorf("unexpected email: %q", maintainers[0].Email)
+	if _, err := reg.FetchMaintainers(context.Background(), "No-Such-Dist"); !errors.As(err, &notFound) {
+		t.Errorf("FetchMaintainers err = %v, want NotFoundError", err)
 	}
 }
 
@@ -245,5 +375,47 @@ func TestEcosystem(t *testing.T) {
 	reg := New("", nil)
 	if reg.Ecosystem() != "cpan" {
 		t.Errorf("expected ecosystem 'cpan', got %q", reg.Ecosystem())
+	}
+}
+
+// recorder serves one canned answer per path and logs what was asked for.
+func recorder(t *testing.T, answers map[string]string) (*Registry, *[]string) {
+	t.Helper()
+	var paths []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		body, ok := answers[r.URL.Path]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(server.Close)
+	return New(server.URL, core.NewClient(core.WithMaxRetries(0))), &paths
+}
+
+func TestMissingDistributionNameIsNotLookedUpAsAModule(t *testing.T) {
+	reg, paths := recorder(t, nil)
+
+	var notFound *core.NotFoundError
+	if _, err := reg.FetchPackage(context.Background(), "No-Such-Dist"); !errors.As(err, &notFound) {
+		t.Errorf("err = %v, want NotFoundError", err)
+	}
+	if !slices.Equal(*paths, []string{"/v1/release/No-Such-Dist"}) {
+		t.Errorf("requests = %v, want only the release", *paths)
+	}
+}
+
+func TestModuleWithoutDistributionIsNotFound(t *testing.T) {
+	reg, paths := recorder(t, map[string]string{"/v1/module/Foo::Bar": `{"name":"Bar.pm","distribution":""}`})
+
+	var notFound *core.NotFoundError
+	if _, err := reg.FetchPackage(context.Background(), "Foo::Bar"); !errors.As(err, &notFound) {
+		t.Errorf("err = %v, want NotFoundError", err)
+	}
+	want := []string{"/v1/release/Foo-Bar", "/v1/module/Foo::Bar"}
+	if !slices.Equal(*paths, want) {
+		t.Errorf("requests = %v, want %v and no request for an empty distribution", *paths, want)
 	}
 }
