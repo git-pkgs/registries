@@ -332,8 +332,15 @@ func ExtractOwnerRepo(rawURL string) string {
 	if (strings.EqualFold(host, "cs.opensource.google") && strings.HasPrefix(path, "go/x/")) ||
 		(strings.EqualFold(host, "gitbox.apache.org") && strings.HasPrefix(path, "repos/asf/")) {
 		parts := strings.SplitN(path, "/", 4)
-		if len(parts) >= 3 && parts[2] != "" {
-			return strings.Join(parts[:3], "/")
+		if len(parts) >= 3 {
+			// Clean trims .git at the end of the full path. With a
+			// trailing subpath, trim it from the repository segment instead.
+			if len(parts) == 4 {
+				parts[2] = trimGitSuffix(parts[2])
+			}
+			if parts[2] != "" {
+				return strings.Join(parts[:3], "/")
+			}
 		}
 	}
 

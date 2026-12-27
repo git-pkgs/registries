@@ -117,6 +117,10 @@ func TestParseNestedRepositoryPaths(t *testing.T) {
 		// SCM URL and connection values from commons-lang3 3.22.0,
 		// commons-compress 1.28.0 and commons-collections4 4.6.0 POMs.
 		{"https://gitbox.apache.org/repos/asf/commons-lang.git", "https://gitbox.apache.org/repos/asf/commons-lang"},
+		{"https://gitbox.apache.org/repos/asf/commons-lang.git/info/refs?service=git-upload-pack", "https://gitbox.apache.org/repos/asf/commons-lang"},
+		{"https://gitbox.apache.org/repos/asf/commons-lang.GIT/info/refs", "https://gitbox.apache.org/repos/asf/commons-lang"},
+		{"https://gitbox.apache.org/repos/asf/example.git.git/info/refs", "https://gitbox.apache.org/repos/asf/example.git"},
+		{"https://gitbox.apache.org/repos/asf/example.git.git", "https://gitbox.apache.org/repos/asf/example.git"},
 		{"scm:git:https://gitbox.apache.org/repos/asf/commons-lang.git", "https://gitbox.apache.org/repos/asf/commons-lang"},
 		{"https://gitbox.apache.org/repos/asf?p=commons-compress.git", "https://gitbox.apache.org/repos/asf/commons-compress"},
 		{"scm:git:https://gitbox.apache.org/repos/asf/commons-compress.git", "https://gitbox.apache.org/repos/asf/commons-compress"},
