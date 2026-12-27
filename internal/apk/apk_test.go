@@ -318,6 +318,8 @@ func TestProbeStatusHandling(t *testing.T) {
 		{http.StatusForbidden, true},
 		{http.StatusGone, true},
 		{http.StatusMethodNotAllowed, true},
+		{http.StatusUnauthorized, false},
+		{http.StatusTooManyRequests, false},
 		{http.StatusInternalServerError, false},
 	}
 	for _, tt := range tests {

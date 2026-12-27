@@ -96,9 +96,8 @@ func New(baseURL string, client *core.Client) *Registry {
 	}
 	baseURL = strings.TrimSuffix(baseURL, "/")
 	r := &Registry{dirURL: baseURL, client: client}
-	if strings.HasSuffix(baseURL, "/"+indexV2) || strings.HasSuffix(baseURL, extV3) {
-		r.indexURL = baseURL
-		r.dirURL = baseURL[:strings.LastIndex(baseURL, "/")]
+	if i := strings.LastIndex(baseURL, "/"); i >= 0 && (baseURL[i+1:] == indexV2 || strings.HasSuffix(baseURL, extV3)) {
+		r.indexURL, r.dirURL = baseURL, baseURL[:i]
 	}
 	r.urls = &URLs{registry: r}
 	return r
@@ -230,10 +229,10 @@ func (r *Registry) fetchIndex(ctx context.Context) (body []byte, v3 bool, err er
 	case status >= 200 && status < 300:
 		body, err = r.client.GetBody(ctx, v3URL)
 		return body, true, err
-	case status >= http.StatusInternalServerError:
+	case status >= http.StatusInternalServerError, status == http.StatusUnauthorized, status == http.StatusTooManyRequests:
 		return nil, false, &core.HTTPError{StatusCode: status, URL: v3URL}
 	}
-	// Any 4xx falls back: 403 is how S3-backed repositories answer for a
+	// Any other 4xx falls back: 403 is how S3-backed repositories answer for a
 	// missing key, and the probe only asks whether a v3 index is served.
 	body, err = r.client.GetBody(ctx, r.dirURL+"/"+indexV2)
 	return body, false, err
@@ -635,8 +634,10 @@ func (u *URLs) PURL(name, version string) string {
 		p += "@" + version
 	}
 	repository := u.registry.dirURL
-	if index := u.registry.indexURL; strings.HasSuffix(index, extV3) && !strings.HasSuffix(index, "/"+indexV3) {
-		repository = index // the directory would not lead to this index
+	if index := u.registry.indexURL; strings.HasSuffix(index, extV3) {
+		// The directory might not lead to this index, or might give its
+		// pkgname-spec another base.
+		repository = index
 	}
 	if repository != "" {
 		p += "?repository_url=" + url.QueryEscape(repository)

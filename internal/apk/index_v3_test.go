@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path"
 	"strings"
@@ -311,6 +312,30 @@ func TestV3PackageLocations(t *testing.T) {
 	}
 }
 
+func TestV3ExactIndexPURL(t *testing.T) {
+	base, _ := fileServer(t, map[string][]byte{"/repo/Packages.adb": onePackage("${name}_${version}.apk", "")})
+	reg := New(base+"/repo/Packages.adb", core.DefaultClient())
+	purl, err := url.Parse(reg.URLs().PURL("alpine/curl", "1.0-r0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	again := New(purl.Query().Get("repository_url"), core.DefaultClient())
+	want := base + "/repo/curl_1.0-r0.apk"
+	for _, r := range []*Registry{reg, again} {
+		if a := fetchVersions(t, r, "curl")[0].Artifacts[0]; a.URL != want {
+			t.Errorf("URL = %q, want %q", a.URL, want)
+		}
+	}
+}
+
+func TestNewWithoutSlash(t *testing.T) {
+	for _, baseURL := range []string{"", "packages.adb", indexV2} {
+		if reg := New(baseURL, core.DefaultClient()); reg.indexURL != "" || reg.dirURL != baseURL {
+			t.Errorf("New(%q) = %q, %q", baseURL, reg.dirURL, reg.indexURL)
+		}
+	}
+}
+
 func TestV3AbsoluteLocation(t *testing.T) {
 	base, _ := fileServer(t, map[string][]byte{
 		"/x86_64/Packages.adb": onePackage("https://cdn.example.com/pool/${name}-${version}.apk", ""),
@@ -422,6 +447,13 @@ func TestV3IndexLimits(t *testing.T) {
 	}
 	if _, _, err := parseIndexV3(b.build("", packages...)); !errors.Is(err, ErrMalformedIndex) || !strings.Contains(err.Error(), "larger than") {
 		t.Errorf("many packages: err = %v, want a size error", err)
+	}
+
+	// The commit is kept as hex, which is twice as long.
+	b = &indexBuilder{}
+	info = b.info(map[int]uint32{infoName: b.text("a"), infoVersion: b.text("1"), infoRepoCommit: b.text(strings.Repeat("a", maxIndexSize*5/8))})
+	if _, _, err := parseIndexV3(b.build("", info)); !errors.Is(err, ErrMalformedIndex) || !strings.Contains(err.Error(), "larger than") {
+		t.Errorf("commit: err = %v, want a size error", err)
 	}
 
 	huge := append([]byte("ADB.indx"), binary.LittleEndian.AppendUint32(nil, maxIndexSize+8)...)

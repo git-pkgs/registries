@@ -171,7 +171,11 @@ func (d *decoder) record(info adb.Object) record {
 		installIf:        d.dependencies(info.Field(infoInstallIf)),
 		recommends:       d.dependencies(info.Field(infoRecommends)),
 	}
-	rec.commit = hex.EncodeToString([]byte(d.text(info.Field(infoRepoCommit))))
+	commit := d.text(info.Field(infoRepoCommit))
+	d.charge(hex.EncodedLen(len(commit)))
+	if d.err == nil {
+		rec.commit = hex.EncodeToString([]byte(commit))
+	}
 	if built := info.Field(infoBuildTime); !built.IsNull() {
 		rec.buildTime = time.Unix(d.number(built), 0).UTC()
 	}
@@ -183,7 +187,7 @@ func (d *decoder) record(info adb.Object) record {
 // covers the whole file: it is the control section of a v2 package or the ADB
 // block of a v3 one, for which apk-tools never uses SHA-1.
 func (rec *record) setHash(hash []byte) {
-	sum := checksum{Hex: hex.EncodeToString(hash), Covers: coversMetadata}
+	sum := checksum{Covers: coversMetadata}
 	switch len(hash) {
 	case sha1Size:
 		// The C: field of a v2 index holds the same value in this form.
@@ -196,6 +200,7 @@ func (rec *record) setHash(hash []byte) {
 	default:
 		return
 	}
+	sum.Hex = hex.EncodeToString(hash)
 	rec.sum = sum
 }
 
