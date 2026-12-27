@@ -15,12 +15,7 @@ import (
 	"github.com/git-pkgs/registries/internal/core"
 )
 
-// newFixtureServer stands in for trunk.cocoapods.org. The files in testdata
-// were recorded from it and from the CocoaPods/Specs repository: the response
-// for the pod Alamofire (with the versions cut down to four) and the podspecs
-// of Alamofire 5.12.2 and AlamofireImage 4.4.0. Like Trunk, the server answers
-// a request for a podspec with a redirect to the file, and Alamofire 5.12.2 is
-// the latest version although "5.9.1" is the last in the sorted list.
+// newFixtureServer redirects podspec requests to the file, as Trunk does.
 func newFixtureServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	files := map[string]string{

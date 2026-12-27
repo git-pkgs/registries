@@ -101,14 +101,13 @@ type ownerInfo struct {
 	Email string `json:"email"`
 }
 
-// fetchPod downloads the list of versions and the owners of a pod.
-func (r *Registry) fetchPod(ctx context.Context, name, version string) (*podResponse, error) {
+func (r *Registry) fetchPod(ctx context.Context, name string) (*podResponse, error) {
 	url := fmt.Sprintf("%s/api/v1/pods/%s", r.baseURL, url.PathEscape(name))
 
 	var resp podResponse
 	if err := r.client.GetJSON(ctx, url, &resp); err != nil {
 		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
-			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name, Version: version}
+			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name}
 		}
 		return nil, err
 	}
@@ -159,7 +158,7 @@ func (r *Registry) FetchPackage(ctx context.Context, name string) (*core.Package
 }
 
 func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Version, error) {
-	resp, err := r.fetchPod(ctx, name, "")
+	resp, err := r.fetchPod(ctx, name)
 	if err != nil {
 		return nil, err
 	}
@@ -211,7 +210,7 @@ func formatRequirement(req interface{}) string {
 }
 
 func (r *Registry) FetchMaintainers(ctx context.Context, name string) ([]core.Maintainer, error) {
-	resp, err := r.fetchPod(ctx, name, "")
+	resp, err := r.fetchPod(ctx, name)
 	if err != nil {
 		return nil, err
 	}
