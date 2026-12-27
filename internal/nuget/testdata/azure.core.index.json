@@ -1,0 +1,489 @@
+{
+ "@id": "https://api.nuget.org/v3/registration5-semver1/azure.core/index.json",
+ "@type": [
+  "catalog:CatalogRoot",
+  "PackageRegistration",
+  "catalog:Permalink"
+ ],
+ "commitId": "83a44528-98ee-4ca8-8096-a847110b5a9b",
+ "commitTimeStamp": "2026-12-15T21:14:21.4717893+00:00",
+ "count": 1,
+ "items": [
+  {
+   "@id": "https://api.nuget.org/v3/registration5-semver1/azure.core/index.json#page/1.51.0/1.65.1",
+   "@type": "catalog:CatalogPage",
+   "commitId": "83a44528-98ee-4ca8-8096-a847110b5a9b",
+   "commitTimeStamp": "2026-12-15T21:14:21.4717893+00:00",
+   "count": 1,
+   "items": [
+    {
+     "@id": "https://api.nuget.org/v3/registration5-semver1/azure.core/1.65.1.json",
+     "@type": "Package",
+     "commitId": "83a44528-98ee-4ca8-8096-a847110b5a9b",
+     "commitTimeStamp": "2026-12-15T21:14:21.4717893+00:00",
+     "catalogEntry": {
+      "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json",
+      "@type": "PackageDetails",
+      "authors": "Microsoft",
+      "dependencyGroups": [
+       {
+        "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/net10.0",
+        "@type": "PackageDependencyGroup",
+        "dependencies": [
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/net10.0/microsoft.bcl.asyncinterfaces",
+          "@type": "PackageDependency",
+          "id": "Microsoft.Bcl.AsyncInterfaces",
+          "range": "[10.0.16, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/microsoft.bcl.asyncinterfaces/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/net10.0/microsoft.extensions.configuration.abstractions",
+          "@type": "PackageDependency",
+          "id": "Microsoft.Extensions.Configuration.Abstractions",
+          "range": "[10.0.10, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/microsoft.extensions.configuration.abstractions/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/net10.0/microsoft.extensions.hosting.abstractions",
+          "@type": "PackageDependency",
+          "id": "Microsoft.Extensions.Hosting.Abstractions",
+          "range": "[10.0.10, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/microsoft.extensions.hosting.abstractions/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/net10.0/microsoft.identity.client",
+          "@type": "PackageDependency",
+          "id": "Microsoft.Identity.Client",
+          "range": "[4.92.0, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/microsoft.identity.client/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/net10.0/microsoft.identity.client.extensions.msal",
+          "@type": "PackageDependency",
+          "id": "Microsoft.Identity.Client.Extensions.Msal",
+          "range": "[4.92.0, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/microsoft.identity.client.extensions.msal/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/net10.0/system.clientmodel",
+          "@type": "PackageDependency",
+          "id": "System.ClientModel",
+          "range": "[1.17.1, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/system.clientmodel/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/net10.0/system.memory.data",
+          "@type": "PackageDependency",
+          "id": "System.Memory.Data",
+          "range": "[10.0.10, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/system.memory.data/index.json"
+         }
+        ],
+        "targetFramework": "net10.0"
+       },
+       {
+        "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netframework4.6.2",
+        "@type": "PackageDependencyGroup",
+        "dependencies": [
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netframework4.6.2/microsoft.bcl.asyncinterfaces",
+          "@type": "PackageDependency",
+          "id": "Microsoft.Bcl.AsyncInterfaces",
+          "range": "[10.0.16, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/microsoft.bcl.asyncinterfaces/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netframework4.6.2/microsoft.extensions.configuration.abstractions",
+          "@type": "PackageDependency",
+          "id": "Microsoft.Extensions.Configuration.Abstractions",
+          "range": "[10.0.10, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/microsoft.extensions.configuration.abstractions/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netframework4.6.2/microsoft.extensions.hosting.abstractions",
+          "@type": "PackageDependency",
+          "id": "Microsoft.Extensions.Hosting.Abstractions",
+          "range": "[10.0.10, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/microsoft.extensions.hosting.abstractions/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netframework4.6.2/microsoft.identity.client",
+          "@type": "PackageDependency",
+          "id": "Microsoft.Identity.Client",
+          "range": "[4.92.0, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/microsoft.identity.client/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netframework4.6.2/microsoft.identity.client.extensions.msal",
+          "@type": "PackageDependency",
+          "id": "Microsoft.Identity.Client.Extensions.Msal",
+          "range": "[4.92.0, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/microsoft.identity.client.extensions.msal/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netframework4.6.2/system.clientmodel",
+          "@type": "PackageDependency",
+          "id": "System.ClientModel",
+          "range": "[1.17.1, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/system.clientmodel/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netframework4.6.2/system.diagnostics.diagnosticsource",
+          "@type": "PackageDependency",
+          "id": "System.Diagnostics.DiagnosticSource",
+          "range": "[10.0.10, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/system.diagnostics.diagnosticsource/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netframework4.6.2/system.memory",
+          "@type": "PackageDependency",
+          "id": "System.Memory",
+          "range": "[4.6.3, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/system.memory/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netframework4.6.2/system.memory.data",
+          "@type": "PackageDependency",
+          "id": "System.Memory.Data",
+          "range": "[10.0.10, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/system.memory.data/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netframework4.6.2/system.numerics.vectors",
+          "@type": "PackageDependency",
+          "id": "System.Numerics.Vectors",
+          "range": "[4.6.1, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/system.numerics.vectors/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netframework4.6.2/system.text.encodings.web",
+          "@type": "PackageDependency",
+          "id": "System.Text.Encodings.Web",
+          "range": "[10.0.16, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/system.text.encodings.web/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netframework4.6.2/system.text.json",
+          "@type": "PackageDependency",
+          "id": "System.Text.Json",
+          "range": "[10.0.16, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/system.text.json/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netframework4.6.2/system.threading.tasks.extensions",
+          "@type": "PackageDependency",
+          "id": "System.Threading.Tasks.Extensions",
+          "range": "[4.6.3, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/system.threading.tasks.extensions/index.json"
+         }
+        ],
+        "targetFramework": ".NETFramework4.6.2"
+       },
+       {
+        "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netframework4.7.2",
+        "@type": "PackageDependencyGroup",
+        "dependencies": [
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netframework4.7.2/microsoft.bcl.asyncinterfaces",
+          "@type": "PackageDependency",
+          "id": "Microsoft.Bcl.AsyncInterfaces",
+          "range": "[10.0.16, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/microsoft.bcl.asyncinterfaces/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netframework4.7.2/microsoft.extensions.configuration.abstractions",
+          "@type": "PackageDependency",
+          "id": "Microsoft.Extensions.Configuration.Abstractions",
+          "range": "[10.0.10, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/microsoft.extensions.configuration.abstractions/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netframework4.7.2/microsoft.extensions.hosting.abstractions",
+          "@type": "PackageDependency",
+          "id": "Microsoft.Extensions.Hosting.Abstractions",
+          "range": "[10.0.10, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/microsoft.extensions.hosting.abstractions/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netframework4.7.2/microsoft.identity.client",
+          "@type": "PackageDependency",
+          "id": "Microsoft.Identity.Client",
+          "range": "[4.92.0, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/microsoft.identity.client/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netframework4.7.2/microsoft.identity.client.extensions.msal",
+          "@type": "PackageDependency",
+          "id": "Microsoft.Identity.Client.Extensions.Msal",
+          "range": "[4.92.0, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/microsoft.identity.client.extensions.msal/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netframework4.7.2/system.clientmodel",
+          "@type": "PackageDependency",
+          "id": "System.ClientModel",
+          "range": "[1.17.1, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/system.clientmodel/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netframework4.7.2/system.diagnostics.diagnosticsource",
+          "@type": "PackageDependency",
+          "id": "System.Diagnostics.DiagnosticSource",
+          "range": "[10.0.10, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/system.diagnostics.diagnosticsource/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netframework4.7.2/system.memory",
+          "@type": "PackageDependency",
+          "id": "System.Memory",
+          "range": "[4.6.3, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/system.memory/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netframework4.7.2/system.memory.data",
+          "@type": "PackageDependency",
+          "id": "System.Memory.Data",
+          "range": "[10.0.10, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/system.memory.data/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netframework4.7.2/system.numerics.vectors",
+          "@type": "PackageDependency",
+          "id": "System.Numerics.Vectors",
+          "range": "[4.6.1, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/system.numerics.vectors/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netframework4.7.2/system.text.encodings.web",
+          "@type": "PackageDependency",
+          "id": "System.Text.Encodings.Web",
+          "range": "[10.0.16, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/system.text.encodings.web/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netframework4.7.2/system.text.json",
+          "@type": "PackageDependency",
+          "id": "System.Text.Json",
+          "range": "[10.0.16, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/system.text.json/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netframework4.7.2/system.threading.tasks.extensions",
+          "@type": "PackageDependency",
+          "id": "System.Threading.Tasks.Extensions",
+          "range": "[4.6.3, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/system.threading.tasks.extensions/index.json"
+         }
+        ],
+        "targetFramework": ".NETFramework4.7.2"
+       },
+       {
+        "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/net8.0",
+        "@type": "PackageDependencyGroup",
+        "dependencies": [
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/net8.0/microsoft.bcl.asyncinterfaces",
+          "@type": "PackageDependency",
+          "id": "Microsoft.Bcl.AsyncInterfaces",
+          "range": "[10.0.16, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/microsoft.bcl.asyncinterfaces/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/net8.0/microsoft.extensions.configuration.abstractions",
+          "@type": "PackageDependency",
+          "id": "Microsoft.Extensions.Configuration.Abstractions",
+          "range": "[10.0.10, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/microsoft.extensions.configuration.abstractions/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/net8.0/microsoft.extensions.hosting.abstractions",
+          "@type": "PackageDependency",
+          "id": "Microsoft.Extensions.Hosting.Abstractions",
+          "range": "[10.0.10, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/microsoft.extensions.hosting.abstractions/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/net8.0/microsoft.identity.client",
+          "@type": "PackageDependency",
+          "id": "Microsoft.Identity.Client",
+          "range": "[4.92.0, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/microsoft.identity.client/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/net8.0/microsoft.identity.client.extensions.msal",
+          "@type": "PackageDependency",
+          "id": "Microsoft.Identity.Client.Extensions.Msal",
+          "range": "[4.92.0, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/microsoft.identity.client.extensions.msal/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/net8.0/system.clientmodel",
+          "@type": "PackageDependency",
+          "id": "System.ClientModel",
+          "range": "[1.17.1, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/system.clientmodel/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/net8.0/system.diagnostics.diagnosticsource",
+          "@type": "PackageDependency",
+          "id": "System.Diagnostics.DiagnosticSource",
+          "range": "[10.0.10, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/system.diagnostics.diagnosticsource/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/net8.0/system.memory.data",
+          "@type": "PackageDependency",
+          "id": "System.Memory.Data",
+          "range": "[10.0.10, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/system.memory.data/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/net8.0/system.text.encodings.web",
+          "@type": "PackageDependency",
+          "id": "System.Text.Encodings.Web",
+          "range": "[10.0.16, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/system.text.encodings.web/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/net8.0/system.text.json",
+          "@type": "PackageDependency",
+          "id": "System.Text.Json",
+          "range": "[10.0.16, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/system.text.json/index.json"
+         }
+        ],
+        "targetFramework": "net8.0"
+       },
+       {
+        "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netstandard2.0",
+        "@type": "PackageDependencyGroup",
+        "dependencies": [
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netstandard2.0/microsoft.bcl.asyncinterfaces",
+          "@type": "PackageDependency",
+          "id": "Microsoft.Bcl.AsyncInterfaces",
+          "range": "[10.0.16, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/microsoft.bcl.asyncinterfaces/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netstandard2.0/microsoft.extensions.configuration.abstractions",
+          "@type": "PackageDependency",
+          "id": "Microsoft.Extensions.Configuration.Abstractions",
+          "range": "[10.0.10, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/microsoft.extensions.configuration.abstractions/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netstandard2.0/microsoft.extensions.hosting.abstractions",
+          "@type": "PackageDependency",
+          "id": "Microsoft.Extensions.Hosting.Abstractions",
+          "range": "[10.0.10, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/microsoft.extensions.hosting.abstractions/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netstandard2.0/microsoft.identity.client",
+          "@type": "PackageDependency",
+          "id": "Microsoft.Identity.Client",
+          "range": "[4.92.0, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/microsoft.identity.client/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netstandard2.0/microsoft.identity.client.extensions.msal",
+          "@type": "PackageDependency",
+          "id": "Microsoft.Identity.Client.Extensions.Msal",
+          "range": "[4.92.0, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/microsoft.identity.client.extensions.msal/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netstandard2.0/system.clientmodel",
+          "@type": "PackageDependency",
+          "id": "System.ClientModel",
+          "range": "[1.17.1, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/system.clientmodel/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netstandard2.0/system.diagnostics.diagnosticsource",
+          "@type": "PackageDependency",
+          "id": "System.Diagnostics.DiagnosticSource",
+          "range": "[10.0.10, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/system.diagnostics.diagnosticsource/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netstandard2.0/system.memory",
+          "@type": "PackageDependency",
+          "id": "System.Memory",
+          "range": "[4.6.3, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/system.memory/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netstandard2.0/system.memory.data",
+          "@type": "PackageDependency",
+          "id": "System.Memory.Data",
+          "range": "[10.0.10, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/system.memory.data/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netstandard2.0/system.numerics.vectors",
+          "@type": "PackageDependency",
+          "id": "System.Numerics.Vectors",
+          "range": "[4.6.1, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/system.numerics.vectors/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netstandard2.0/system.text.encodings.web",
+          "@type": "PackageDependency",
+          "id": "System.Text.Encodings.Web",
+          "range": "[10.0.16, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/system.text.encodings.web/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netstandard2.0/system.text.json",
+          "@type": "PackageDependency",
+          "id": "System.Text.Json",
+          "range": "[10.0.16, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/system.text.json/index.json"
+         },
+         {
+          "@id": "https://api.nuget.org/v3/catalog0/data/2026.12.15.21.12.42/azure.core.1.65.1.json#dependencygroup/.netstandard2.0/system.threading.tasks.extensions",
+          "@type": "PackageDependency",
+          "id": "System.Threading.Tasks.Extensions",
+          "range": "[4.6.3, )",
+          "registration": "https://api.nuget.org/v3/registration5-semver1/system.threading.tasks.extensions/index.json"
+         }
+        ],
+        "targetFramework": ".NETStandard2.0"
+       }
+      ],
+      "description": "This is the implementation of the Azure Client Pipeline",
+      "iconUrl": "https://api.nuget.org/v3-flatcontainer/azure.core/1.65.1/icon",
+      "id": "Azure.Core",
+      "language": "",
+      "licenseExpression": "MIT",
+      "licenseUrl": "https://www.nuget.org/packages/Azure.Core/1.65.1/license",
+      "readmeUrl": "https://www.nuget.org/packages/Azure.Core/1.65.1#show-readme-container",
+      "listed": true,
+      "minClientVersion": "",
+      "packageContent": "https://api.nuget.org/v3-flatcontainer/azure.core/1.65.1/azure.core.1.65.1.nupkg",
+      "projectUrl": "https://github.com/Azure/azure-sdk-for-net/blob/Azure.Core_1.65.1/sdk/core/Azure.Core/README.md",
+      "published": "2026-12-15T21:06:58.15+00:00",
+      "requireLicenseAcceptance": true,
+      "summary": "",
+      "tags": [
+       "Microsoft",
+       "Azure",
+       "Client",
+       "Pipeline"
+      ],
+      "title": "",
+      "version": "1.65.1"
+     },
+     "packageContent": "https://api.nuget.org/v3-flatcontainer/azure.core/1.65.1/azure.core.1.65.1.nupkg",
+     "registration": "https://api.nuget.org/v3/registration5-semver1/azure.core/index.json"
+    }
+   ],
+   "parent": "https://api.nuget.org/v3/registration5-semver1/azure.core/index.json",
+   "lower": "1.51.0",
+   "upper": "1.65.1"
+  }
+ ]
+}
