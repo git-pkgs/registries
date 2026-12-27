@@ -123,7 +123,7 @@ func TestDefaultURL(t *testing.T) {
 		{"luarocks", "https://luarocks.org"},
 		{"nimble", "https://nimble.directory"},
 		{"haxelib", "https://lib.haxe.org"},
-		{"deno", "https://apiland.deno.dev"},
+		{"deno", "https://cdn.deno.land"},
 		{"terraform", "https://registry.terraform.io"},
 		{"githubactions", "https://api.github.com"},
 		{"vscode-extension", "https://open-vsx.org"},

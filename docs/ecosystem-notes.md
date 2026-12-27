@@ -262,13 +262,15 @@ Description: A system for 'declaratively' creating graphics,
 
 ## Deno
 
-**API:** `https://apiland.deno.dev/v2/modules/{name}`
+**API:** `https://cdn.deno.land`. `apiland.deno.dev` no longer resolves.
+
+**Versions:** `/{name}/meta/versions.json` has `latest` and `versions`. Some versions are written with a leading `v` and some without.
+
+**Release metadata:** `/{name}/versions/{version}/meta/meta.json` has `uploaded_at`, `upload_options` and the file listing. There is no description anywhere on the CDN, so `Description` stays empty.
 
 **URL Imports:** Deno uses URL imports rather than a manifest. Dependencies determined by analyzing source.
 
-**GitHub Linked:** Most modules linked to GitHub, repository info in `upload_options`.
-
-**Versions:** Listed directly in module info response.
+**GitHub Linked:** Most modules linked to GitHub, repository info in `upload_options` of the latest release.
 
 ## Terraform
 

@@ -3,17 +3,17 @@ package deno
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/git-pkgs/registries/internal/core"
 	"github.com/git-pkgs/registries/internal/urlparser"
 )
 
 const (
-	DefaultURL = "https://apiland.deno.dev"
+	DefaultURL = "https://cdn.deno.land"
 	ecosystem  = "deno"
 )
 
@@ -49,18 +49,15 @@ func (r *Registry) URLs() core.URLBuilder { //nolint:ireturn
 	return r.urls
 }
 
-type moduleResponse struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Star        int    `json:"star"`
-	RepoID      int64  `json:"repo_id"`
+// versionsResponse is /{name}/meta/versions.json on the CDN.
+type versionsResponse struct {
+	Latest   string   `json:"latest"`
+	Versions []string `json:"versions"`
 }
 
-type moduleInfoResponse struct {
-	Name          string        `json:"name"`
-	Description   string        `json:"description"`
-	LatestVersion string        `json:"latest_version"`
-	Versions      []string      `json:"versions"`
+// versionMetaResponse is /{name}/versions/{version}/meta/meta.json. It also
+// lists every file of the release, which is not read here.
+type versionMetaResponse struct {
 	UploadOptions uploadOptions `json:"upload_options"`
 }
 
@@ -70,59 +67,61 @@ type uploadOptions struct {
 	Ref        string `json:"ref"`
 }
 
-type versionResponse struct {
-	Version    string    `json:"version"`
-	UploadedAt time.Time `json:"uploaded_at"`
-}
-
-type versionMetaResponse struct {
-	UploadedAt       string           `json:"uploaded_at"`
-	DirectoryListing []directoryEntry `json:"directory_listing"`
-	UploadOptions    uploadOptions    `json:"upload_options"`
-}
-
-type directoryEntry struct {
-	Path string `json:"path"`
-	Size int64  `json:"size"`
-	Type string `json:"type"`
-}
-
-func (r *Registry) FetchPackage(ctx context.Context, name string) (*core.Package, error) {
-	url := fmt.Sprintf("%s/v2/modules/%s", r.baseURL, url.PathEscape(name))
-
-	var resp moduleInfoResponse
-	if err := r.client.GetJSON(ctx, url, &resp); err != nil {
+func (r *Registry) getJSON(ctx context.Context, path, name, version string, out any) error {
+	if err := r.client.GetJSON(ctx, r.baseURL+path, out); err != nil {
 		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
-			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name}
+			return &core.NotFoundError{Ecosystem: ecosystem, Name: name, Version: version}
 		}
+		return err
+	}
+	return nil
+}
+
+func (r *Registry) fetchVersions(ctx context.Context, name string) (*versionsResponse, error) {
+	var resp versionsResponse
+	path := fmt.Sprintf("/%s/meta/versions.json", url.PathEscape(name))
+	if err := r.getJSON(ctx, path, name, "", &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+// The CDN has no description for a module.
+func (r *Registry) FetchPackage(ctx context.Context, name string) (*core.Package, error) {
+	resp, err := r.fetchVersions(ctx, name)
+	if err != nil {
 		return nil, err
 	}
 
-	repository := ""
-	if resp.UploadOptions.Type == "github" && resp.UploadOptions.Repository != "" {
-		repository = urlparser.Parse("https://github.com/" + resp.UploadOptions.Repository)
+	pkg := &core.Package{
+		Name:          name,
+		Homepage:      fmt.Sprintf("https://deno.land/x/%s", name),
+		LatestVersion: resp.Latest,
+	}
+	if resp.Latest == "" {
+		return pkg, nil
 	}
 
-	return &core.Package{
-		Name:          resp.Name,
-		Description:   resp.Description,
-		Homepage:      fmt.Sprintf("https://deno.land/x/%s", resp.Name),
-		Repository:    repository,
-		LatestVersion: resp.LatestVersion,
-		Metadata: map[string]any{
-			"upload_type": resp.UploadOptions.Type,
-		},
-	}, nil
+	var meta versionMetaResponse
+	path := fmt.Sprintf("/%s/versions/%s/meta/meta.json", url.PathEscape(name), url.PathEscape(resp.Latest))
+	if err := r.getJSON(ctx, path, name, resp.Latest, &meta); err != nil {
+		var notFound *core.NotFoundError
+		if !errors.As(err, &notFound) {
+			return nil, err
+		}
+		return pkg, nil
+	}
+
+	if meta.UploadOptions.Type == "github" && meta.UploadOptions.Repository != "" {
+		pkg.Repository = urlparser.Parse("https://github.com/" + meta.UploadOptions.Repository)
+	}
+	pkg.Metadata = map[string]any{"upload_type": meta.UploadOptions.Type}
+	return pkg, nil
 }
 
 func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Version, error) {
-	url := fmt.Sprintf("%s/v2/modules/%s", r.baseURL, url.PathEscape(name))
-
-	var resp moduleInfoResponse
-	if err := r.client.GetJSON(ctx, url, &resp); err != nil {
-		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
-			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name}
-		}
+	resp, err := r.fetchVersions(ctx, name)
+	if err != nil {
 		return nil, err
 	}
 

@@ -210,7 +210,7 @@ import _ "github.com/git-pkgs/registries/all"
 | Haxelib | `haxelib` | https://lib.haxe.org |
 | Helm | `helm` | URL required |
 | Homebrew | `brew` | https://formulae.brew.sh |
-| Deno | `deno` | https://apiland.deno.dev |
+| Deno | `deno` | https://cdn.deno.land |
 | Terraform | `terraform` | https://registry.terraform.io |
 | Swift | `swift` | URL required |
 | Arch Linux | `alpm` | URL required |
