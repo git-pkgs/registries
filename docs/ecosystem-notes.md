@@ -112,6 +112,8 @@ func encodePath(path string) string {
 
 **Compressed Responses:** Uses gzip compression by default.
 
+**Pages:** A package with many releases (Serilog, AWSSDK.Core) has an index that lists its pages by `@id` and leaves out their `items`, so the releases are in the page at that address. Small packages (Azure.Core) have them inline. The releases are oldest first. The adapter reads a page when it needs it, only on the registry's own origin, and reads the last page for the newest release.
+
 ## RubyGems
 
 **API:** `https://rubygems.org/api/v1/gems/{name}.json`
