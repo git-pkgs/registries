@@ -58,7 +58,6 @@ type versionsResponse struct {
 // versionMetaResponse is /{name}/versions/{version}/meta/meta.json. It also
 // lists every file of the release, which is not read here.
 type versionMetaResponse struct {
-	UploadedAt    string        `json:"uploaded_at"`
 	UploadOptions uploadOptions `json:"upload_options"`
 }
 
@@ -68,8 +67,6 @@ type uploadOptions struct {
 	Ref        string `json:"ref"`
 }
 
-// getJSON reads a file from the CDN. A missing file is reported as a missing
-// module, and any other failure, such as a lookup error, is passed on as it is.
 func (r *Registry) getJSON(ctx context.Context, path, name, version string, out any) error {
 	if err := r.client.GetJSON(ctx, r.baseURL+path, out); err != nil {
 		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
@@ -89,8 +86,7 @@ func (r *Registry) fetchVersions(ctx context.Context, name string) (*versionsRes
 	return &resp, nil
 }
 
-// FetchPackage reads the versions and then the metadata of the latest release,
-// which names the repository. The CDN has no description for a module.
+// The CDN has no description for a module.
 func (r *Registry) FetchPackage(ctx context.Context, name string) (*core.Package, error) {
 	resp, err := r.fetchVersions(ctx, name)
 	if err != nil {
