@@ -159,8 +159,8 @@ func TestFetchVersionsWithSubdirQuery(t *testing.T) {
 			t.Errorf("FetchVersions(%s) = %d versions, %v, want 37", name, len(versions), err)
 		}
 		pkg, err := reg.FetchPackage(context.Background(), name)
-		if err != nil || pkg.Metadata["subdir"] != "examples" || !strings.HasSuffix(pkg.Repository, "/guzba/mummy") {
-			t.Errorf("FetchPackage(%s) = %+v, %v, want subdir examples and no query in the repository", name, pkg, err)
+		if err != nil || pkg.Metadata["subdir"] != "examples" || !strings.HasSuffix(pkg.Repository, "/guzba/mummy") || !strings.HasSuffix(pkg.Homepage, "/guzba/mummy") {
+			t.Errorf("FetchPackage(%s) = %+v, %v, want subdir examples and no query in the repository or homepage", name, pkg, err)
 		}
 	}
 }
@@ -170,8 +170,12 @@ func TestFetchVersionsKeepsOneTagPerVersion(t *testing.T) {
 	reg := New(server.URL, core.DefaultClient())
 
 	versions, err := reg.FetchVersions(context.Background(), "twotags")
-	if err != nil || len(versions) != 2 || versions[0].Number != "1.0.0" || versions[1].Number != "0.9.0" {
-		t.Errorf("FetchVersions(twotags) = %+v, %v, want 1.0.0 and 0.9.0 once each", versions, err)
+	var numbers []string
+	for _, v := range versions {
+		numbers = append(numbers, v.Number)
+	}
+	if want := []string{"1.0", "1.0.0", "0.9.0"}; err != nil || !slices.Equal(numbers, want) {
+		t.Errorf("FetchVersions(twotags) = %v, %v, want %v once each", numbers, err, want)
 	}
 }
 

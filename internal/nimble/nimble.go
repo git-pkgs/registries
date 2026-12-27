@@ -151,11 +151,10 @@ func (r *Registry) FetchPackage(ctx context.Context, name string) (*core.Package
 		return nil, err
 	}
 
+	repoURL, querySubdir := splitRepositoryURL(entry.URL)
+
 	// Use web URL as homepage, or fall back to repository URL
-	homepage := entry.Web
-	if homepage == "" {
-		homepage = entry.URL
-	}
+	homepage := cmp.Or(entry.Web, repoURL)
 
 	metadata := map[string]any{
 		"method": entry.Method,
@@ -164,7 +163,6 @@ func (r *Registry) FetchPackage(ctx context.Context, name string) (*core.Package
 	if aliased {
 		metadata["alias"] = name
 	}
-	repoURL, querySubdir := splitRepositoryURL(entry.URL)
 	if subdir := cmp.Or(entry.Subdir, querySubdir); subdir != "" {
 		metadata["subdir"] = subdir
 	}
@@ -216,11 +214,13 @@ func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Versi
 	}
 
 	versions := make([]core.Version, 0, len(tags))
+	seen := make(map[string]bool, len(tags))
 	for _, tag := range tags {
 		number, ok := releaseVersion(tag)
-		if !ok {
+		if !ok || seen[number] {
 			continue
 		}
+		seen[number] = true
 		versions = append(versions, core.Version{
 			Number:   number,
 			Licenses: entry.License,
@@ -231,7 +231,6 @@ func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Versi
 	slices.SortStableFunc(versions, func(a, b core.Version) int {
 		return vers.Compare(b.Number, a.Number)
 	})
-	versions = slices.CompactFunc(versions, func(a, b core.Version) bool { return a.Number == b.Number })
 
 	return versions, nil
 }
