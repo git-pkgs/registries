@@ -16,10 +16,7 @@ import (
 	"github.com/git-pkgs/registries/internal/core"
 )
 
-// hexServer stands in for hex.pm and counts the requests that it gets. The
-// files in testdata were recorded from the API: the package response of plug,
-// trimmed to what the adapter reads, and its releases 1.19.1 and 1.20.1, of
-// which 1.20.1 is retired.
+// hexServer stands in for hex.pm and counts the requests it gets. testdata holds recorded responses.
 type hexServer struct {
 	*httptest.Server
 	mu    sync.Mutex
@@ -128,9 +125,7 @@ func TestFetchVersions(t *testing.T) {
 	}
 }
 
-// phoenixServer has a package of 192 releases and no release endpoint at all.
-// Hex allows 100 requests a minute, so the releases cannot be asked for one by
-// one, and a test that did that would fail here.
+// phoenixServer has a package of 192 releases and no release endpoint.
 func phoenixServer(t *testing.T) *hexServer {
 	t.Helper()
 	return newHexServer(t, func(w http.ResponseWriter, r *http.Request) bool {
@@ -156,9 +151,7 @@ func TestTheSequenceOfCallsStaysUnderTheRateLimit(t *testing.T) {
 	reg := New(server.URL, core.DefaultClient())
 	ctx := context.Background()
 
-	// The calls from the report: the versions of phoenix, its dependencies and
-	// maintainers, and then another package. That was 193 requests for the
-	// versions alone, against a limit of 100 for every minute.
+	// The calls from the report: phoenix versions, dependencies, maintainers, then another package.
 	versions, err := reg.FetchVersions(ctx, "phoenix")
 	if err != nil || len(versions) != 192 {
 		t.Fatalf("FetchVersions = %d versions, %v", len(versions), err)

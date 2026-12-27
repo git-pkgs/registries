@@ -52,7 +52,6 @@ type packageResponse struct {
 	Name     string        `json:"name"`
 	Meta     metaInfo      `json:"meta"`
 	Releases []releaseInfo `json:"releases"`
-	// Retirements holds the retired releases by version.
 	Retirements map[string]retirementInfo `json:"retirements"`
 	Downloads   downloadsInfo             `json:"downloads"`
 	Owners      []ownerInfo               `json:"owners"`
@@ -158,15 +157,7 @@ func (r *Registry) FetchPackage(ctx context.Context, name string) (*core.Package
 	}, nil
 }
 
-// FetchVersions lists the releases with one request. The package response has
-// their dates and downloads and which of them are retired, but not their
-// checksums: those are only in the response for a single release, so Integrity
-// is empty here. FetchVersion makes that request for one release.
-//
-// The API of hex.pm allows 100 requests a minute for each address, so asking
-// for a release at a time, as this once did, could not finish for a package with
-// more releases than that (phoenix has almost 200), and left nothing for the
-// next call.
+// FetchVersions lists the releases in one request. Integrity is empty because only the response for a single release has the checksum.
 func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Version, error) {
 	url := fmt.Sprintf("%s/api/packages/%s", r.baseURL, name)
 
@@ -190,8 +181,7 @@ func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Versi
 	return versions, nil
 }
 
-// FetchVersion retrieves one release, with its checksum as Integrity. It makes
-// one request, and the response is the only place with the checksum.
+// FetchVersion retrieves one release, with its checksum as Integrity.
 func (r *Registry) FetchVersion(ctx context.Context, name, version string) (*core.Version, error) {
 	url := fmt.Sprintf("%s/api/packages/%s/releases/%s", r.baseURL, name, version)
 
