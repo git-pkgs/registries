@@ -6,7 +6,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"time"
 )
 
 // lib.haxe.org serves its API over Haxe remoting. A call is a serialized
@@ -27,7 +26,6 @@ func (e *remoteException) Error() string {
 	return e.message
 }
 
-// serializeString writes a string in the Haxe serialization format.
 func serializeString(s string) string {
 	// StringTools.urlEncode leaves letters, digits, '-', '_' and '.' as they are.
 	// url.QueryEscape also keeps '~' and writes a space as '+'.
@@ -36,7 +34,6 @@ func serializeString(s string) string {
 	return "y" + strconv.Itoa(len(escaped)) + ":" + escaped
 }
 
-// serializeCall builds the __x value for calling path with string arguments.
 func serializeCall(path []string, args ...string) string {
 	var b strings.Builder
 	b.WriteString("a")
@@ -52,9 +49,7 @@ func serializeCall(path []string, args ...string) string {
 	return b.String()
 }
 
-// parseResponse reads a remoting reply, which is one line for the result or
-// the exception, after any lines of server traces. A thrown exception is
-// returned as an error.
+// parseResponse reads a remoting reply: an exception is sent as hxr followed by x.
 func parseResponse(body string) (any, error) {
 	for _, line := range strings.Split(body, "\n") {
 		line = strings.TrimRight(line, "\r")
@@ -66,13 +61,6 @@ func parseResponse(body string) (any, error) {
 				return nil, err
 			}
 			return v, nil
-		case strings.HasPrefix(line, "hxe"):
-			u := &unserializer{src: line[len("hxe"):]}
-			v, err := u.value(0)
-			if err != nil {
-				return nil, err
-			}
-			return nil, &remoteException{message: fmt.Sprint(v)}
 		}
 	}
 	return nil, errors.New("haxelib: reply is not a remoting response")
@@ -99,7 +87,6 @@ func (u *unserializer) readByte() (byte, error) {
 	return c, nil
 }
 
-// readInt reads an optionally negative decimal number.
 func (u *unserializer) readInt() (int, error) {
 	start := u.pos
 	if u.pos < len(u.src) && u.src[u.pos] == '-' {
@@ -115,7 +102,6 @@ func (u *unserializer) readInt() (int, error) {
 	return n, nil
 }
 
-// readFloat reads the characters of a float.
 func (u *unserializer) readFloat() (float64, error) {
 	start := u.pos
 	for u.pos < len(u.src) && strings.IndexByte("+-.eE0123456789", u.src[u.pos]) >= 0 {
@@ -149,7 +135,6 @@ func (u *unserializer) readString() (string, error) {
 	return s, nil
 }
 
-// value reads one value.
 func (u *unserializer) value(depth int) (any, error) {
 	if depth > maxDepth {
 		return nil, u.errorf("nested deeper than %d", maxDepth)
@@ -184,8 +169,6 @@ func (u *unserializer) value(depth int) (any, error) {
 			return nil, u.errorf("string reference %d is out of range", n)
 		}
 		return u.cache[n], nil
-	case 'v':
-		return u.date()
 	case 'a':
 		return u.array(depth)
 	case 'l':
@@ -202,47 +185,13 @@ func (u *unserializer) value(depth int) (any, error) {
 	return nil, u.errorf("unsupported type %q", c)
 }
 
-// dateLength is the length of a date written as text, such as 2013-05-26 11:11:46.
-const dateLength = 19
-
-// date reads a date, which Haxe writes as text or, in a newer form, as
-// milliseconds since 1970. Both are returned as text in the first form.
-func (u *unserializer) date() (any, error) {
-	if u.pos+5 <= len(u.src) && u.src[u.pos+4] == '-' {
-		if u.pos+dateLength > len(u.src) {
-			return nil, u.errorf("unexpected end in a date")
-		}
-		d := u.src[u.pos : u.pos+dateLength]
-		u.pos += dateLength
-		return d, nil
-	}
-	ms, err := u.readFloat()
-	if err != nil {
-		return nil, err
-	}
-	return time.UnixMilli(int64(ms)).UTC().Format(dateLayout), nil
-}
-
-// array reads values up to the closing h. A u followed by a count stands for
-// that many nulls.
+// array reads values up to the closing h.
 func (u *unserializer) array(depth int) ([]any, error) {
 	result := []any{}
 	for {
 		if u.pos < len(u.src) && u.src[u.pos] == 'h' {
 			u.pos++
 			return result, nil
-		}
-		if u.pos < len(u.src) && u.src[u.pos] == 'u' {
-			u.pos++
-			n, err := u.readInt()
-			if err != nil {
-				return nil, err
-			}
-			if n < 0 || n > len(u.src) {
-				return nil, u.errorf("%d nulls do not fit", n)
-			}
-			result = append(result, make([]any, n)...)
-			continue
 		}
 		v, err := u.value(depth + 1)
 		if err != nil {

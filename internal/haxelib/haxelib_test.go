@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -49,6 +50,12 @@ func newFixtureServer(t *testing.T) *httptest.Server {
 		case "/p/openfl/9.5.3/raw-files/haxelib.json":
 			serveFile(t, w, "openfl-9.5.3.haxelib.json")
 		default:
+			if strings.HasSuffix(r.URL.Path, "/raw-files/haxelib.json") {
+				// What lib.haxe.org sends for a package or version it does not have.
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = w.Write([]byte("<html><head><title>Failed to read haxelib.json from openfl (99.99.99) zip</title></head></html>"))
+				return
+			}
 			w.WriteHeader(http.StatusNotFound)
 		}
 	}))
@@ -168,8 +175,11 @@ func TestNotFound(t *testing.T) {
 	if _, err := reg.FetchVersions(context.Background(), "nonexistent9"); !errors.As(err, &notFound) {
 		t.Errorf("FetchVersions err = %v, want NotFoundError", err)
 	}
-	if _, err := reg.FetchDependencies(context.Background(), "openfl", "0.0.0"); !errors.As(err, &notFound) {
+	if _, err := reg.FetchDependencies(context.Background(), "openfl", "99.99.99"); !errors.As(err, &notFound) {
 		t.Errorf("FetchDependencies err = %v, want NotFoundError for an unknown version", err)
+	}
+	if _, err := reg.FetchDependencies(context.Background(), "nonexistent9", "1.0.0"); !errors.As(err, &notFound) {
+		t.Errorf("FetchDependencies err = %v, want NotFoundError for an unknown package", err)
 	}
 }
 

@@ -53,7 +53,6 @@ func (r *Registry) URLs() core.URLBuilder { //nolint:ireturn
 	return r.urls
 }
 
-// infosResponse is the result of the api.infos remoting call.
 type infosResponse struct {
 	Name         string
 	Description  string
@@ -79,13 +78,10 @@ type versionInfo struct {
 	Downloads int
 }
 
-// dateLayout is how the API writes the time a version was published.
 const dateLayout = "2006-01-02 15:04:05"
 
-// remotingPath is where the API accepts remoting calls.
 const remotingPath = "/api/3.0/index.n"
 
-// call runs a method of the remoting API and returns its result.
 func (r *Registry) call(ctx context.Context, method string, args ...string) (any, error) {
 	endpoint := r.baseURL + remotingPath + "?" + url.Values{
 		"__x": {serializeCall([]string{"api", method}, args...)},
@@ -99,7 +95,6 @@ func (r *Registry) call(ctx context.Context, method string, args ...string) (any
 	return parseResponse(string(body))
 }
 
-// infos fetches the metadata and version history of a package.
 func (r *Registry) infos(ctx context.Context, name string) (*infosResponse, error) {
 	result, err := r.call(ctx, "infos", name)
 	if err != nil {
@@ -212,7 +207,6 @@ func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Versi
 	return versions, nil
 }
 
-// manifest is the haxelib.json a version was published with.
 type manifest struct {
 	Dependencies map[string]any `json:"dependencies"`
 }
@@ -225,6 +219,19 @@ func (r *Registry) FetchDependencies(ctx context.Context, name, version string) 
 	var m manifest
 	if err := r.client.GetJSON(ctx, manifestURL, &m); err != nil {
 		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
+			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name, Version: version}
+		}
+		// lib.haxe.org answers 500 for a package or version it does not have, so
+		// ask api.infos whether it exists before reporting the failure.
+		resp, infoErr := r.infos(ctx, name)
+		if infoErr != nil {
+			var notFound *core.NotFoundError
+			if errors.As(infoErr, &notFound) {
+				return nil, infoErr
+			}
+			return nil, err
+		}
+		if !slices.ContainsFunc(resp.Versions, func(v versionInfo) bool { return v.Name == version }) {
 			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name, Version: version}
 		}
 		return nil, err
