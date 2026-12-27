@@ -8,8 +8,12 @@ github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c
 github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/facebookgo/clock v0.0.0-20150410010913-600d898af40a h1:yDWHCSQ40h88yih2JAcL6Ls/kVkSE8GFACTGVnMPruw=
 github.com/facebookgo/clock v0.0.0-20150410010913-600d898af40a/go.mod h1:7Ga40egUymuWXxAe151lTNnCv97MddSOVsjpPPkityA=
+github.com/git-pkgs/archives v0.14.0 h1:fc6NsEwcK9yPeeKlG601qQfa25r1U7nnEMAjQXI4ucM=
+github.com/git-pkgs/archives v0.14.0/go.mod h1:FD9L8/h9Oo2uPUIZrtU+IPfK6e89EfoRW28eIDJ3v5g=
 github.com/git-pkgs/artifacts v0.2.1 h1:VwdxR4yTDaqBZ34h0slxQBVyr2Xfa+QGOKCKviMx2xk=
 github.com/git-pkgs/artifacts v0.2.1/go.mod h1:Otosgq52pXT5UNN7lh6s/lszpWKVDO8XrOjN1M70/IA=
+github.com/git-pkgs/magic v0.6.0 h1:fINPe67FEIaFRVlZzhOIDClMkm+gftBroBENa8bHSxQ=
+github.com/git-pkgs/magic v0.6.0/go.mod h1:SXOqcsNmbmpZjJZHEEWnwxprbsFvpwWgTAZrgXp4Jm4=
 github.com/git-pkgs/pom v0.1.10 h1:9sB3cniIYQbFxNmkLtdzBTIQyRhCsCtwAXAHIopsiCs=
 github.com/git-pkgs/pom v0.1.10/go.mod h1:es2DtvxGvDSD/0zMxyjuwDq9q3SryzrU/4/c/GRTw3o=
 github.com/git-pkgs/purl v0.3.1 h1:QqNjN70iP1nl/MKK/EuS3wWFWOQB74uM4p64f3sxNkU=
