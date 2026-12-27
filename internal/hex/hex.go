@@ -49,9 +49,9 @@ func (r *Registry) URLs() core.URLBuilder { //nolint:ireturn
 }
 
 type packageResponse struct {
-	Name     string        `json:"name"`
-	Meta     metaInfo      `json:"meta"`
-	Releases []releaseInfo `json:"releases"`
+	Name        string                    `json:"name"`
+	Meta        metaInfo                  `json:"meta"`
+	Releases    []releaseInfo             `json:"releases"`
 	Retirements map[string]retirementInfo `json:"retirements"`
 	Downloads   downloadsInfo             `json:"downloads"`
 	Owners      []ownerInfo               `json:"owners"`
