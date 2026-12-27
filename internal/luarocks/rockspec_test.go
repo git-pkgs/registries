@@ -96,6 +96,12 @@ scratch.dependencies = { "unrelated" }
 scratch:version = "x"`,
 			rockspec{Dependencies: []string{"real"}},
 		},
+		"a string that reads like a keyword does not hide the next field": {
+			`local root = "."
+local word = "local"
+dependencies = { "new" }`,
+			rockspec{Dependencies: []string{"new"}},
+		},
 		"a loop variable is not a field": {
 			`for version = 1, 3 do end
 package = "a"`,

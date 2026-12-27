@@ -41,6 +41,9 @@ func parseRockspec(src string) *rockspec {
 		tok := l.next()
 		before := prev
 		prev = tok.text
+		if tok.kind == tokString || tok.kind == tokNumber {
+			prev = "" // the text of a string is not a keyword
+		}
 		switch {
 		case tok.kind == tokEOF:
 			return buildRockspec(fields)
