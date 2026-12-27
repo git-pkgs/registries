@@ -182,6 +182,25 @@ func TestParseRockspecLimitsNesting(t *testing.T) {
 		t.Errorf("a table at the cap = %+v", got)
 	}
 
+	// Each level is a table followed by an operator, so it is skipped as a whole.
+	skipped := strings.Repeat(`"a",`, 500_000)
+	for range maxTableDepth {
+		skipped = "{ " + skipped + " } .. x"
+	}
+
+	t.Run("a large table skipped at every level", func(t *testing.T) {
+		done := make(chan *rockspec, 1)
+		go func() { done <- parseRockspec("package = \"a\"\ndependencies = " + skipped + "\nversion = \"1\"") }()
+		select {
+		case got := <-done:
+			if got.Package != "a" || got.Version != "1" {
+				t.Errorf("parseRockspec = %+v, want the fields before and after the table", got)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("parseRockspec read the table again at every level")
+		}
+	})
+
 	for name, src := range map[string]string{
 		"one past the cap":              nested(maxTableDepth+1, true),
 		"unclosed past the cap":         nested(maxTableDepth+1, false),

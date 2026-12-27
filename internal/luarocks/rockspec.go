@@ -446,7 +446,9 @@ func (l *luaScanner) parseTable() (*luaTable, bool) {
 		if key != "" {
 			delete(t.fields, key)
 		}
-		l.pos = entryStart
+		if !ok {
+			l.pos = entryStart
+		}
 		if !l.skipEntry() {
 			l.failed = true
 			return nil, false

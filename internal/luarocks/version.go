@@ -1,7 +1,6 @@
 package luarocks
 
 import (
-	"slices"
 	"strconv"
 	"strings"
 )
@@ -22,9 +21,6 @@ var versionDeltas = map[string]float64{
 	"alpha": -1000000,
 }
 
-// developmentThreshold is the lowest value of a dev, scm or cvs component.
-const developmentThreshold = 100000000
-
 // wordNumberScale is how much a number after a word adds to its component.
 const wordNumberScale = 100000
 
@@ -32,6 +28,8 @@ type parsedVersion struct {
 	components  []float64
 	revision    int
 	hasRevision bool
+	hasNumber   bool
+	hasDevWord  bool
 }
 
 func isLetter(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
@@ -67,6 +65,7 @@ func parseVersion(version string) parsedVersion {
 	for len(v) > 0 {
 		switch c := v[0]; {
 		case isDigit(c):
+			p.hasNumber = true
 			j := 1
 			for j < len(v) && isDigit(v[j]) {
 				j++
@@ -85,6 +84,9 @@ func parseVersion(version string) parsedVersion {
 				j++
 			}
 			word := v[:j]
+			if word == "dev" || word == "scm" || word == "cvs" {
+				p.hasDevWord = true
+			}
 			value, known := versionDeltas[word]
 			if !known {
 				value = float64(word[0]) / 1000
@@ -100,11 +102,10 @@ func parseVersion(version string) parsedVersion {
 	return p
 }
 
-// isDevVersion reports whether a version has a dev, scm or cvs component.
+// isDevVersion reports whether a version has a dev, scm or cvs word, or no number.
 func isDevVersion(version string) bool {
-	return slices.ContainsFunc(parseVersion(version).components, func(c float64) bool {
-		return c >= developmentThreshold
-	})
+	p := parseVersion(version)
+	return p.hasDevWord || !p.hasNumber
 }
 
 // compareVersions returns a positive number when a is newer than b, a negative

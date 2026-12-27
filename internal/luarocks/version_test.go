@@ -36,7 +36,8 @@ func TestCompareVersions(t *testing.T) {
 func TestIsDevVersion(t *testing.T) {
 	for version, want := range map[string]bool{
 		"scm-1": true, "dev-1": true, "cvs-1": true, "1.0dev-1": true, "1.0-scm-1": true,
-		"1.0-1": false, "3.0rc1-2": false, "1.0beta1-1": false, "devel-1": false,
+		"1.0-1": false, "3.0rc1-2": false, "1.0beta1-1": false, "devel-1": true,
+		"2026010100-1": false, "20251223100732-1": false,
 	} {
 		if got := isDevVersion(version); got != want {
 			t.Errorf("isDevVersion(%q) = %v, want %v", version, got, want)
@@ -60,6 +61,12 @@ func TestLatestVersionSkipsDevelopmentVersions(t *testing.T) {
 	}
 	if got := latestVersion([]string{"1.0dev-1", "1.0-1", "0.9-1"}); got != "1.0-1" {
 		t.Errorf("latestVersion = %q, want 1.0-1 and not the 1.0dev version above it", got)
+	}
+	if got := latestVersion([]string{"devel-1", "0.4.3-1"}); got != "0.4.3-1" {
+		t.Errorf("latestVersion = %q, want 0.4.3-1 and not devel-1", got)
+	}
+	if got := latestVersion([]string{"2026010100-1", "2.0-1"}); got != "2026010100-1" {
+		t.Errorf("latestVersion = %q, want the date version 2026010100-1", got)
 	}
 	if got := latestVersion([]string{"scm-1", "dev-1"}); got != "scm-1" {
 		t.Errorf("latestVersion = %q, want scm-1 when only development versions exist", got)
