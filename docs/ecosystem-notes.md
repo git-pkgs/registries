@@ -138,7 +138,9 @@ func encodePath(path string) string {
 
 ## CocoaPods
 
-**API:** `https://trunk.cocoapods.org/api/v1/pods/{name}`
+**API:** `https://trunk.cocoapods.org/api/v1/pods/{name}` has the owners and the versions, each with only a name and a date like `2015-01-09 22:10:57 UTC`. The versions are sorted as text, so the last one is not the newest.
+
+**Podspec:** `https://trunk.cocoapods.org/api/v1/pods/{name}/specs/{version}` redirects to the podspec JSON in the CocoaPods/Specs repository. `specs/latest` gives the newest version. The summary, homepage, license, source and dependencies are in it.
 
 **Spec Format:** Pod specs can have dependencies in various formats:
 - String: `"AFNetworking"`

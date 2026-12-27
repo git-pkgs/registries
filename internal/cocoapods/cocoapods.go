@@ -3,8 +3,10 @@ package cocoapods
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 
@@ -48,6 +50,8 @@ func (r *Registry) URLs() core.URLBuilder { //nolint:ireturn
 	return r.urls
 }
 
+// podResponse is /api/v1/pods/{name}. The versions have a name and a date and
+// nothing else. The podspec of a version is a separate request.
 type podResponse struct {
 	Name     string        `json:"name"`
 	Versions []versionInfo `json:"versions"`
@@ -56,8 +60,26 @@ type podResponse struct {
 
 type versionInfo struct {
 	Name      string    `json:"name"`
-	CreatedAt time.Time `json:"created_at"`
-	Spec      podSpec   `json:"spec"`
+	CreatedAt trunkTime `json:"created_at"`
+}
+
+// trunkTime reads the timestamps of Trunk, such as "2015-01-09 22:10:57 UTC",
+// and also RFC 3339. A date in any other form is left empty rather than failing
+// the whole response.
+type trunkTime time.Time
+
+func (t *trunkTime) UnmarshalJSON(data []byte) error {
+	var text string
+	if err := json.Unmarshal(data, &text); err != nil {
+		return nil //nolint:nilerr // not a string, so no date
+	}
+	for _, layout := range []string{"2006-01-02 15:04:05 MST", time.RFC3339} {
+		if parsed, err := time.Parse(layout, text); err == nil {
+			*t = trunkTime(parsed)
+			return nil
+		}
+	}
+	return nil
 }
 
 type podSpec struct {
@@ -79,7 +101,7 @@ type ownerInfo struct {
 	Email string `json:"email"`
 }
 
-func (r *Registry) FetchPackage(ctx context.Context, name string) (*core.Package, error) {
+func (r *Registry) fetchPod(ctx context.Context, name string) (*podResponse, error) {
 	url := fmt.Sprintf("%s/api/v1/pods/%s", r.baseURL, url.PathEscape(name))
 
 	var resp podResponse
@@ -89,45 +111,55 @@ func (r *Registry) FetchPackage(ctx context.Context, name string) (*core.Package
 		}
 		return nil, err
 	}
+	return &resp, nil
+}
 
-	// Get the latest version's spec
-	var latestSpec *podSpec
-	for i := len(resp.Versions) - 1; i >= 0; i-- {
-		if resp.Versions[i].Spec.Name != "" {
-			latestSpec = &resp.Versions[i].Spec
-			break
+// fetchSpec downloads the podspec of a version, or of the latest version when
+// version is "latest". Trunk answers with a redirect to the podspec in the
+// CocoaPods/Specs repository.
+func (r *Registry) fetchSpec(ctx context.Context, name, version string) (*podSpec, error) {
+	url := fmt.Sprintf("%s/api/v1/pods/%s/specs/%s", r.baseURL, url.PathEscape(name), url.PathEscape(version))
+
+	var spec podSpec
+	if err := r.client.GetJSON(ctx, url, &spec); err != nil {
+		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
+			if version == latestSpec {
+				version = ""
+			}
+			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name, Version: version}
 		}
+		return nil, err
 	}
+	return &spec, nil
+}
 
-	if latestSpec == nil && len(resp.Versions) > 0 {
-		latestSpec = &resp.Versions[len(resp.Versions)-1].Spec
+// latestSpec asks Trunk for the newest version. Its list of versions is sorted
+// as text, so the last entry of it is not the newest.
+const latestSpec = "latest"
+
+func (r *Registry) FetchPackage(ctx context.Context, name string) (*core.Package, error) {
+	spec, err := r.fetchSpec(ctx, name, latestSpec)
+	if err != nil {
+		return nil, err
 	}
 
 	pkg := &core.Package{
-		Name: resp.Name,
+		Name:          name,
+		Description:   spec.Summary,
+		Homepage:      spec.Homepage,
+		Repository:    core.ExtractRepoURL(spec.Source),
+		Licenses:      core.ExtractLicense(spec.License),
+		LatestVersion: spec.Version,
 	}
-
-	if latestSpec != nil {
-		pkg.Description = latestSpec.Summary
-		if pkg.Description == "" {
-			pkg.Description = latestSpec.Description
-		}
-		pkg.Homepage = latestSpec.Homepage
-		pkg.Repository = core.ExtractRepoURL(latestSpec.Source)
-		pkg.Licenses = core.ExtractLicense(latestSpec.License)
+	if pkg.Description == "" {
+		pkg.Description = spec.Description
 	}
-
 	return pkg, nil
 }
 
 func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Version, error) {
-	url := fmt.Sprintf("%s/api/v1/pods/%s", r.baseURL, url.PathEscape(name))
-
-	var resp podResponse
-	if err := r.client.GetJSON(ctx, url, &resp); err != nil {
-		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
-			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name}
-		}
+	resp, err := r.fetchPod(ctx, name)
+	if err != nil {
 		return nil, err
 	}
 
@@ -135,8 +167,7 @@ func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Versi
 	for i, v := range resp.Versions {
 		versions[i] = core.Version{
 			Number:      v.Name,
-			PublishedAt: v.CreatedAt,
-			Licenses:    core.ExtractLicense(v.Spec.License),
+			PublishedAt: time.Time(v.CreatedAt),
 		}
 	}
 
@@ -144,27 +175,9 @@ func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Versi
 }
 
 func (r *Registry) FetchDependencies(ctx context.Context, name, version string) ([]core.Dependency, error) {
-	url := fmt.Sprintf("%s/api/v1/pods/%s", r.baseURL, url.PathEscape(name))
-
-	var resp podResponse
-	if err := r.client.GetJSON(ctx, url, &resp); err != nil {
-		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
-			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name, Version: version}
-		}
+	spec, err := r.fetchSpec(ctx, name, version)
+	if err != nil {
 		return nil, err
-	}
-
-	// Find the specific version
-	var spec *podSpec
-	for _, v := range resp.Versions {
-		if v.Name == version {
-			spec = &v.Spec
-			break
-		}
-	}
-
-	if spec == nil {
-		return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name, Version: version}
 	}
 
 	var deps []core.Dependency
@@ -175,6 +188,7 @@ func (r *Registry) FetchDependencies(ctx context.Context, name, version string) 
 			Scope:        core.Runtime,
 		})
 	}
+	sort.Slice(deps, func(i, j int) bool { return deps[i].Name < deps[j].Name })
 
 	return deps, nil
 }
@@ -196,13 +210,8 @@ func formatRequirement(req interface{}) string {
 }
 
 func (r *Registry) FetchMaintainers(ctx context.Context, name string) ([]core.Maintainer, error) {
-	url := fmt.Sprintf("%s/api/v1/pods/%s", r.baseURL, url.PathEscape(name))
-
-	var resp podResponse
-	if err := r.client.GetJSON(ctx, url, &resp); err != nil {
-		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
-			return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name}
-		}
+	resp, err := r.fetchPod(ctx, name)
+	if err != nil {
 		return nil, err
 	}
 
