@@ -222,6 +222,7 @@ import _ "github.com/git-pkgs/registries/all"
 | VS Code extension | `vscode-extension` | https://open-vsx.org |
 | APM | None | URL required |
 | Chef Supermarket | None | https://supermarket.chef.io |
+| Vagrant | None | https://vagrantcloud.com |
 
 The Arch Linux URL is one pacman sync database, such as `https://geo.mirror.pkgbuild.com/core/os/x86_64/core.db`, which names the repository and architecture; the client doesn't pick either from a mirror root. It reads the database's tar compressed with gzip, zstd or xz, or uncompressed, telling them apart by their first bytes, and caps it at 1 GiB decompressed. A path that is absolute, climbs out with `..` or nests below a package's directory, a `NAME` or `VERSION` that disagrees with the directory name, or a `FILENAME` holding a path makes the whole database an error. Each version's artifact is its `FILENAME` beside the database, with `SHA256SUM` as integrity (`sha256-...`), `CSIZE` as size and the metadata `arch` (`x86_64`, `any`, …), so `URLs().Download` is empty and `fetch.Resolver` reads the database. Versions keep their epoch and package release (`1:1.4-1`) and compare with the `alpm` scheme. `DEPENDS` are runtime dependencies and `OPTDEPENDS` optional ones, without their descriptions. A name another package provides, such as `libcurl.so=4-64`, is listed as that package, the first by name of those whose provided version meets the constraint; one nothing in the database satisfies is kept as written. Make, check, conflict, replace and provide relations, groups, the base package and the packager are in the version's metadata. `FetchMaintainers` reads `PACKAGER`, splitting `Name <email>`. Through a PURL, the `arch` namespace is kept as `Package.Namespace`.
 
@@ -352,6 +353,43 @@ metadata always come from the cookbook and version documents, never the
 universe. All dependencies are runtime ones. `FetchMaintainers` returns the
 cookbook's owner. Authentication for a private server can be provided through
 the shared client's HTTP transport, which also carries it through redirects.
+
+### Vagrant
+
+Vagrant boxes are read from [Vagrant Cloud](https://vagrantcloud.com), a
+compatible server or the exact URL of one box's catalog. Package URL has no
+Vagrant type yet, so the ecosystem is named `vagrant` and `URLs().PURL` returns
+an empty string:
+
+```go
+reg, err := registries.New("vagrant", "", nil)
+// Handle err before using reg.
+versions, err := reg.FetchVersions(ctx, "bento/ubuntu-24.04")
+
+// A self-hosted catalog, which describes one box.
+reg, err = registries.New("vagrant", "https://example.com/boxes/base/metadata.json", nil)
+```
+
+A base URL with a path or query is read as a catalog, whatever its extension. A
+server under a path needs a trailing slash, such as
+`https://example.com/vagrant/`. On a server, names are `owner/box`: the client
+reads `/api/v2/box/{owner}/{box}` and falls back to
+`/api/v2/vagrant/{owner}/{box}` on a 404. The name asked for must be the one an
+exact catalog gives. Catalogs have no timestamps, so `PublishedAt` is zero for
+them.
+
+Versions are ordered newest first, compared as Vagrant does. Revoked ones are
+`yanked` and any status is kept in `Metadata["status"]`. `LatestVersion` is the
+highest active version. `Metadata["providers"]` lists every provider and
+architecture with its URL and checksum. An architecture the server leaves out is
+`unknown`. `Integrity` and `Artifacts` are set only for a version with a single
+provider entry, because the client can't tell which of several is wanted. For
+the others `fetch.Resolver` returns `ErrNoDownloadURL` and callers choose from the
+metadata.
+
+Boxes have no dependencies or maintainers. Pass an access token through the
+shared client's HTTP transport, which also carries it through redirects. User
+info and `access_token` parameters are removed from the URLs the client returns.
 
 ## Types
 
