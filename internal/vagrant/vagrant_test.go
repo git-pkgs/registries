@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/git-pkgs/registries/client"
 	"github.com/git-pkgs/registries/internal/core"
 )
 
@@ -67,9 +69,9 @@ func server(t *testing.T, documents map[string]string) (baseURL string, requests
 }
 
 func testClient() *core.Client {
-	client := core.DefaultClient()
-	client.MaxRetries = 0
-	return client
+	c := core.DefaultClient()
+	c.MaxRetries = 0
+	return c
 }
 
 func numbers(versions []core.Version) string {
@@ -108,7 +110,7 @@ func TestBoxEndpoint(t *testing.T) {
 	if got := numbers(versions); got != "3.0.0 2.0.0 1.10.0 1.9.0" {
 		t.Fatalf("versions = %s", got)
 	}
-	if v := versions[0]; v.Status != core.StatusNone || v.Metadata["status"] != "unreleased" {
+	if v := versions[0]; v.Status != "unreleased" || v.Metadata["status"] != "unreleased" {
 		t.Errorf("unreleased version = %+v", v)
 	}
 	if v := versions[1]; v.Status != core.StatusYanked || v.Metadata["status"] != "revoked" || !v.PublishedAt.IsZero() {
@@ -367,10 +369,10 @@ func TestPrivateCatalog(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	client := testClient()
-	client.HTTPClient = &http.Client{Transport: tokenTransport{}}
+	c := testClient()
+	c.HTTPClient = &http.Client{Transport: tokenTransport{}}
 	base := strings.Replace(srv.URL, "http://", "http://user:secret@", 1)
-	reg := New(base, client)
+	reg := New(base, c)
 
 	pkg, err := reg.FetchPackage(context.Background(), "acme/base")
 	if err != nil {
@@ -392,6 +394,61 @@ func TestPrivateCatalog(t *testing.T) {
 
 	if _, err := New(srv.URL, testClient()).FetchPackage(context.Background(), "acme/base"); err == nil {
 		t.Error("a request without the token succeeded")
+	}
+}
+
+func TestErrorsHideCredentials(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/forbidden":
+			w.WriteHeader(http.StatusForbidden)
+		case "/large":
+			_, _ = w.Write([]byte(catalogDocument))
+		case "/loop":
+			http.Redirect(w, r, r.URL.String(), http.StatusFound)
+		}
+	}))
+	defer srv.Close()
+	closed := httptest.NewServer(nil)
+	closed.Close()
+
+	var httpErr *core.HTTPError
+	var urlErr *url.Error
+	for _, tt := range []struct {
+		base, path string
+		match      func(error) bool
+	}{
+		{srv.URL, "/forbidden", func(err error) bool {
+			return errors.As(err, &httpErr) && httpErr.StatusCode == http.StatusForbidden && !strings.Contains(httpErr.URL, "secret")
+		}},
+		{srv.URL, "/large", func(err error) bool { return errors.Is(err, client.ErrResponseTooLarge) }},
+		{srv.URL, "/loop", func(err error) bool { return errors.As(err, &urlErr) && !strings.Contains(urlErr.URL, "secret") }},
+		{closed.URL, "/base.json", func(err error) bool { return errors.As(err, &urlErr) && !strings.Contains(urlErr.URL, "secret") }},
+	} {
+		c := testClient()
+		c.MaxResponseSize = 10
+		base := strings.Replace(tt.base, "http://", "http://secret:secret@", 1) + tt.path + "?access_token=secret"
+		_, err := New(base, c).FetchPackage(context.Background(), "acme/base")
+		if err == nil || !tt.match(err) || strings.Contains(err.Error(), "secret") || !strings.Contains(err.Error(), tt.path) {
+			t.Errorf("%s: err = %v", tt.path, err)
+		}
+	}
+}
+
+func TestFetchLatestVersion(t *testing.T) {
+	for status, want := range map[string]string{"": "1.0", "active": "1.0", "revoked": "", "unreleased": ""} {
+		base, _ := server(t, map[string]string{"/api/v2/box/acme/base": `{"tag": "acme/base", "versions": [{"version": "1.0", "status": "` + status + `"}]}`})
+		latest, err := core.FetchLatestVersion(context.Background(), New(base, testClient()), "acme/base")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		if latest != nil {
+			got = latest.Number
+		}
+		if got != want {
+			t.Errorf("status %q: latest = %q, want %q", status, got, want)
+		}
 	}
 }
 

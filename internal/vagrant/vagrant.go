@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/git-pkgs/registries/client"
 	"github.com/git-pkgs/registries/internal/core"
 	"github.com/git-pkgs/vers"
 )
@@ -180,7 +181,7 @@ func (r *Registry) fetchBox(ctx context.Context, name string) (*boxResponse, err
 			continue
 		}
 		if err != nil {
-			return nil, err
+			return nil, cleanError(err, location)
 		}
 		if box.fullName() == "" && box.Versions == nil {
 			return nil, fmt.Errorf("vagrant: response for %s is not a box catalog", name)
@@ -277,8 +278,14 @@ func (r *Registry) FetchVersion(ctx context.Context, name, version string) (*cor
 // several a caller wants and fetch.Resolver would take the first.
 func toVersion(v versionResponse) core.Version {
 	version := core.Version{Number: v.Version, Metadata: map[string]any{}}
-	if v.Status == statusRevoked {
+	switch v.Status {
+	case "", statusActive:
+	case statusRevoked:
 		version.Status = core.StatusYanked
+	default:
+		// Any status, such as unreleased, keeps a version from being selected
+		// as the latest.
+		version.Status = core.VersionStatus(v.Status)
 	}
 	if t, err := time.Parse(time.RFC3339, v.CreatedAt); err == nil {
 		version.PublishedAt = t
@@ -357,6 +364,26 @@ func (p providerResponse) integrity() string {
 		return ""
 	}
 	return algorithm + "-" + hex.EncodeToString(sum)
+}
+
+// cleanError drops the credentials in the URLs that request errors name, keeping
+// the type of the error. location is the URL requested.
+func cleanError(err error, location string) error {
+	var httpErr *core.HTTPError
+	var urlErr *url.Error
+	switch {
+	case errors.As(err, &httpErr):
+		cleaned := *httpErr
+		cleaned.URL = cleanURL(httpErr.URL)
+		return &cleaned
+	case errors.As(err, &urlErr):
+		cleaned := *urlErr
+		cleaned.URL = cleanURL(urlErr.URL)
+		return &cleaned
+	case errors.Is(err, client.ErrResponseTooLarge):
+		return fmt.Errorf("%w: %s", client.ErrResponseTooLarge, cleanURL(location))
+	}
+	return err
 }
 
 // cleanURL drops credentials a catalog puts in its URLs. It returns "" for a

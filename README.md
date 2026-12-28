@@ -379,7 +379,8 @@ exact catalog gives. Catalogs have no timestamps, so `PublishedAt` is zero for
 them.
 
 Versions are ordered newest first, compared as Vagrant does. Revoked ones are
-`yanked` and any status is kept in `Metadata["status"]`. `LatestVersion` is the
+`yanked`, any other inactive one has the server's status, such as `unreleased`.
+The original status is also in `Metadata["status"]`. `LatestVersion` is the
 highest active version. `Metadata["providers"]` lists every provider and
 architecture with its URL and checksum. An architecture the server leaves out is
 `unknown`. `Integrity` and `Artifacts` are set only for a version with a single
@@ -388,8 +389,10 @@ the others `fetch.Resolver` returns `ErrNoDownloadURL` and callers choose from t
 metadata.
 
 Boxes have no dependencies or maintainers. Pass an access token through the
-shared client's HTTP transport, which also carries it through redirects. User
-info and `access_token` parameters are removed from the URLs the client returns.
+shared client's HTTP transport. Redirects are followed to any host and the
+transport runs for each of them, so it must add the token only to requests for
+hosts trusted with it. User info and `access_token` parameters are removed from
+the URLs and errors the client returns.
 
 ## Types
 
