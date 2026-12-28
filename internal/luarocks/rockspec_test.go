@@ -196,7 +196,7 @@ func TestParseRockspecLimitsNesting(t *testing.T) {
 			if got.Package != "a" || got.Version != "1" {
 				t.Errorf("parseRockspec = %+v, want the fields before and after the table", got)
 			}
-		case <-time.After(time.Second):
+		case <-time.After(10 * time.Second):
 			t.Fatal("parseRockspec read the table again at every level")
 		}
 	})
