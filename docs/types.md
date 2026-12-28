@@ -41,7 +41,7 @@ type Version struct {
     PublishedAt time.Time      // Release timestamp
     Licenses    string         // License for this version (may differ)
     Integrity   string         // Hash for verification ("sha256-abc123")
-    Status      VersionStatus  // "", "yanked", "deprecated", "retracted"
+    Status      VersionStatus  // "", "yanked", "deprecated", "retracted", or a registry's own such as "unreleased"
     Metadata    map[string]any // Downloads, size, etc.
 }
 ```
