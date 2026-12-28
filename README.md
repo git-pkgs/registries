@@ -426,7 +426,7 @@ type Version struct {
     PublishedAt time.Time
     Licenses    string
     Integrity   string        // sha256-..., sha512-...
-    Status      VersionStatus // "", "yanked", "deprecated", "retracted"
+    Status      VersionStatus // "", "yanked", "deprecated", "retracted", or a registry's own such as "unreleased"
     Metadata    map[string]any
 }
 ```

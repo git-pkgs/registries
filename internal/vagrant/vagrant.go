@@ -258,7 +258,6 @@ func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Versi
 	return versions, nil
 }
 
-// FetchVersion returns one version.
 func (r *Registry) FetchVersion(ctx context.Context, name, version string) (*core.Version, error) {
 	box, err := r.fetchBox(ctx, name)
 	if err != nil {
