@@ -66,7 +66,7 @@ type descriptionInfo struct {
 	Imports          string
 	Suggests         string
 	LinkingTo        string
-	Published        string
+	PublishedAt      time.Time
 	NeedsCompilation string
 }
 
@@ -141,8 +141,15 @@ func parseDescription(content string) descriptionInfo {
 			info.Suggests = value
 		case "LinkingTo":
 			info.LinkingTo = value
+		case "Date/Publication":
+			if publishedAt, err := time.Parse("2006-01-02 15:04:05 UTC", value); err == nil {
+				info.PublishedAt = publishedAt
+			}
 		case "Published":
-			info.Published = value
+			// Keep the legacy date as a fallback regardless of field order.
+			if info.PublishedAt.IsZero() {
+				info.PublishedAt, _ = time.Parse(time.DateOnly, value)
+			}
 		case "NeedsCompilation":
 			info.NeedsCompilation = value
 		}
@@ -246,14 +253,9 @@ func (r *Registry) fetchCurrentVersion(ctx context.Context, name string) (*core.
 
 	desc := parseDescription(string(body))
 
-	var publishedAt time.Time
-	if desc.Published != "" {
-		publishedAt, _ = time.Parse("2006-01-02", desc.Published)
-	}
-
 	return &core.Version{
 		Number:      desc.Version,
-		PublishedAt: publishedAt,
+		PublishedAt: desc.PublishedAt,
 		Licenses:    desc.License,
 	}, nil
 }
