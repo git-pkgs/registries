@@ -23,7 +23,8 @@ import (
 const (
 	// liveEnv turns TestLive on. liveEnv, an underscore and an ecosystem in
 	// upper case, with _ for -, replaces that ecosystem's check with
-	// "URL package release".
+	// "URL package release", then the name the adapter reports for the
+	// package if that differs.
 	liveEnv = "REGISTRIES_LIVE"
 
 	// liveMaxRequests bounds the requests for one registry, including retries
@@ -123,7 +124,7 @@ func TestLive(t *testing.T) {
 			defer cancel()
 
 			transport := &liveTransport{base: http.DefaultTransport}
-			err = check.run(ctx, registries.NewClient(registries.WithTransport(transport)))
+			err = check.run(ctx, transport)
 			t.Logf("responses: %s", transport)
 			switch outcome := classifyLive(err); {
 			case err == nil:
@@ -148,13 +149,31 @@ func (c liveCheck) override(value string) (liveCheck, error) {
 		return c, nil
 	}
 	fields := strings.Fields(value)
-	if len(fields) != 3 { //nolint:mnd // URL, package and release
-		return c, fmt.Errorf("%s = %q, want \"URL package release\"", c.env(), value)
+	if len(fields) != 3 && len(fields) != 4 { //nolint:mnd // the last is optional
+		return c, fmt.Errorf("%s = %q, want \"URL package release [name]\"", c.env(), value)
 	}
-	return liveCheck{ecosystem: c.ecosystem, url: fields[0], name: fields[1], release: fields[2]}, nil
+	got := liveCheck{ecosystem: c.ecosystem, url: fields[0], name: fields[1], release: fields[2]}
+	if len(fields) == 4 { //nolint:mnd
+		got.identity = fields[3]
+	} else if got.name == c.name {
+		got.identity = c.identity
+	}
+	return got, nil
 }
 
-func (c liveCheck) run(ctx context.Context, client *registries.Client) error {
+func (c liveCheck) run(ctx context.Context, transport *liveTransport, opts ...registries.Option) error {
+	client := registries.NewClient(append(opts, registries.WithTransport(transport))...)
+	return transport.explain(c.lookup(ctx, client))
+}
+
+// liveMismatch is an error for a result that lacks what the check expects.
+type liveMismatch struct{ error }
+
+func mismatchf(format string, args ...any) error {
+	return liveMismatch{fmt.Errorf(format, args...)}
+}
+
+func (c liveCheck) lookup(ctx context.Context, client *registries.Client) error {
 	reg, err := registries.New(c.ecosystem, c.url, client)
 	if err != nil {
 		return err
@@ -169,7 +188,7 @@ func (c liveCheck) run(ctx context.Context, client *registries.Client) error {
 		identity = c.name
 	}
 	if pkg == nil || pkg.Name != identity {
-		return fmt.Errorf("FetchPackage(%s) = %+v, want the name %s", c.name, pkg, identity)
+		return mismatchf("FetchPackage(%s) = %+v, want the name %s", c.name, pkg, identity)
 	}
 
 	versions, err := reg.FetchVersions(ctx, c.name)
@@ -177,7 +196,7 @@ func (c liveCheck) run(ctx context.Context, client *registries.Client) error {
 		return fmt.Errorf("FetchVersions(%s): %w", c.name, err)
 	}
 	if !slices.ContainsFunc(versions, func(v registries.Version) bool { return v.Number == c.release }) {
-		return fmt.Errorf("FetchVersions(%s) has no %s among %d versions", c.name, c.release, len(versions))
+		return mismatchf("FetchVersions(%s) has no %s among %d versions", c.name, c.release, len(versions))
 	}
 
 	if c.dependency == "" {
@@ -188,7 +207,7 @@ func (c liveCheck) run(ctx context.Context, client *registries.Client) error {
 		return fmt.Errorf("FetchDependencies(%s, %s): %w", c.name, c.release, err)
 	}
 	if !slices.ContainsFunc(dependencies, func(d registries.Dependency) bool { return d.Name == c.dependency }) {
-		return fmt.Errorf("FetchDependencies(%s, %s) has no %s among %d dependencies", c.name, c.release, c.dependency, len(dependencies))
+		return mismatchf("FetchDependencies(%s, %s) has no %s among %d dependencies", c.name, c.release, c.dependency, len(dependencies))
 	}
 	return nil
 }
@@ -208,9 +227,13 @@ type liveTransport struct {
 	mu        sync.Mutex
 	requests  int
 	responses []string
+	failures  map[string]error // by URL, for those whose last attempt failed
 }
 
 func (l *liveTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if s := req.URL.Scheme; s != "http" && s != "https" {
+		return nil, fmt.Errorf("unsupported URL scheme %q", s)
+	}
 	l.mu.Lock()
 	l.requests++
 	over := l.requests > liveMaxRequests
@@ -219,19 +242,75 @@ func (l *liveTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, errLiveRequestLimit
 	}
 
+	// A redirect counts towards the URL first asked for, as a retry may be
+	// redirected elsewhere.
+	first := req
+	for first.Response != nil && first.Response.Request != nil {
+		first = first.Response.Request
+	}
+	url := first.URL.String()
+
 	resp, err := l.base.RoundTrip(req)
-	result := "no response"
+	result, failure := "no response", error(nil)
 	if err == nil {
 		result = fmt.Sprint(resp.StatusCode)
-		resp.Body = liveBody{resp.Body}
+		resp.Body = liveBody{resp.Body, func(err error) { l.record(url, err) }}
+		failure = liveFailure(resp)
 	} else {
 		err = liveTransportError{err}
+		failure = err
 	}
+	l.record(url, failure)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	// The query is left out: a redirect may carry a signature in it.
 	l.responses = append(l.responses, fmt.Sprintf("%s %s://%s%s", result, req.URL.Scheme, req.URL.Host, req.URL.Path))
 	return resp, err
+}
+
+// record notes how the last attempt at url failed, nil if it did not.
+func (l *liveTransport) record(url string, failure error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.failures == nil {
+		l.failures = map[string]error{}
+	}
+	l.failures[url] = failure
+}
+
+// liveFailure returns an error for a response that says nothing about the
+// adapter, nil for any other.
+func liveFailure(resp *http.Response) error {
+	if resp.StatusCode == http.StatusForbidden && resp.Header.Get("X-RateLimit-Remaining") == "0" {
+		return &registries.RateLimitError{}
+	}
+	err := &registries.HTTPError{StatusCode: resp.StatusCode}
+	if classifyLive(err) == liveUnexpected {
+		return nil
+	}
+	return err
+}
+
+// explain returns err, or what caused it if an adapter ignored that: going
+// over the request limit, or for a mismatch a request that failed.
+func (l *liveTransport) explain(err error) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.requests > liveMaxRequests {
+		return errLiveRequestLimit
+	}
+	var mismatch liveMismatch
+	if !errors.As(err, &mismatch) {
+		return err
+	}
+	for _, outcome := range []liveOutcome{liveRateLimited, liveOutage, liveAuth} {
+		for _, failure := range l.failures {
+			if failure != nil && classifyLive(failure) == outcome {
+				return fmt.Errorf("%w after a failed request: %w", err, failure)
+			}
+		}
+	}
+	return err
 }
 
 func (l *liveTransport) String() string {
@@ -241,12 +320,16 @@ func (l *liveTransport) String() string {
 }
 
 // liveBody marks a response cut short as a network error.
-type liveBody struct{ io.ReadCloser }
+type liveBody struct {
+	io.ReadCloser
+	failed func(error)
+}
 
 func (b liveBody) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
 	if err != nil && err != io.EOF {
 		err = liveTransportError{err}
+		b.failed(err)
 	}
 	return n, err
 }
@@ -340,8 +423,7 @@ func TestLiveOutcomes(t *testing.T) {
 					check.url, check.name, check.release = "https://registry.example.com", "acme/widget", "1.0.0"
 				}
 				transport := &liveTransport{base: tt.registry}
-				client := registries.NewClient(registries.WithTransport(transport), registries.WithMaxRetries(0))
-				err := check.run(t.Context(), client)
+				err := check.run(t.Context(), transport, registries.WithMaxRetries(0))
 				if err == nil {
 					t.Errorf("%s: no error", check.ecosystem)
 				} else if got := classifyLive(err); got != tt.want {
@@ -357,7 +439,6 @@ func TestLiveMismatches(t *testing.T) {
 		const body = `{"_id": "widget", "name": "widget", "dist-tags": {"latest": "1.0.0"}, "versions": {"1.0.0": {"name": "widget", "version": "1.0.0", "dependencies": {"gear": "^1.0.0"}}}}`
 		return &http.Response{StatusCode: http.StatusOK, Request: req, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})
-	client := registries.NewClient(registries.WithTransport(transport))
 	for _, tt := range []struct {
 		check liveCheck
 		want  string // in the error, "" for none
@@ -369,7 +450,7 @@ func TestLiveMismatches(t *testing.T) {
 		{liveCheck{name: "widget", release: "1.0.0", dependency: "cog"}, "has no cog among 1 dependencies"},
 	} {
 		tt.check.ecosystem = "npm"
-		err := tt.check.run(t.Context(), client)
+		err := tt.check.run(t.Context(), &liveTransport{base: transport})
 		if tt.want == "" {
 			if err != nil {
 				t.Errorf("%+v: %v", tt.check, err)
@@ -377,6 +458,66 @@ func TestLiveMismatches(t *testing.T) {
 		} else if err == nil || !strings.Contains(err.Error(), tt.want) || classifyLive(err) != liveUnexpected {
 			t.Errorf("%+v: err = %v, want %q", tt.check, err, tt.want)
 		}
+	}
+}
+
+// TestLiveIgnoredFailure covers a failure the adapter ignores: CRAN lists only
+// the current version if its archive can't be read.
+func TestLiveIgnoredFailure(t *testing.T) {
+	const listing = `<a href="widget_1.0.0.tar.gz">widget_1.0.0.tar.gz</a>`
+	check := liveCheck{ecosystem: "cran", url: "https://cran.example.com", name: "widget", release: "1.0.0"}
+	for _, tt := range []struct {
+		name   string
+		status []int // of each archive request, the last one repeats
+		header http.Header
+		body   io.Reader // "" if nil
+		want   liveOutcome
+	}{
+		{name: "read", status: []int{http.StatusOK}, body: strings.NewReader(listing)},
+		{name: "rate limit", status: []int{http.StatusTooManyRequests}, want: liveRateLimited},
+		{name: "used up limit", status: []int{http.StatusForbidden}, header: http.Header{"X-Ratelimit-Remaining": {"0"}}, want: liveRateLimited},
+		{name: "unavailable", status: []int{http.StatusServiceUnavailable}, want: liveOutage},
+		{name: "cut short", status: []int{http.StatusOK}, body: errReader{}, want: liveOutage},
+		{name: "forbidden", status: []int{http.StatusForbidden}, want: liveAuth},
+		{name: "not found", status: []int{http.StatusNotFound}, want: liveUnexpected},
+		{name: "recovered", status: []int{http.StatusServiceUnavailable, http.StatusOK}, want: liveUnexpected},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			archive := 0
+			transport := &liveTransport{base: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				resp := &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Request: req}
+				if !strings.Contains(req.URL.Path, "/Archive/") {
+					resp.Body = io.NopCloser(strings.NewReader("Package: widget\nVersion: 2.0.0\n"))
+					return resp, nil
+				}
+				resp.StatusCode = tt.status[min(archive, len(tt.status)-1)]
+				archive++
+				resp.Body = http.NoBody
+				if tt.header != nil {
+					resp.Header = tt.header
+				}
+				if tt.body != nil {
+					resp.Body = io.NopCloser(tt.body)
+				}
+				return resp, nil
+			})}
+			err := check.run(t.Context(), transport, registries.WithMaxRetries(len(tt.status)-1))
+			if tt.want == "" {
+				if err != nil {
+					t.Error(err)
+				}
+			} else if err == nil || classifyLive(err) != tt.want {
+				t.Errorf("err = %v, want %s", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestLiveUnsupportedScheme(t *testing.T) {
+	check := liveCheck{ecosystem: "npm", url: "htps://registry.example.com", name: "widget", release: "1.0.0"}
+	err := check.run(t.Context(), &liveTransport{base: http.DefaultTransport}, registries.WithMaxRetries(0))
+	if err == nil || classifyLive(err) != liveUnexpected || !strings.Contains(err.Error(), "htps") {
+		t.Errorf("err = %v", err)
 	}
 }
 
@@ -419,6 +560,22 @@ func TestLiveRequestLimit(t *testing.T) {
 	}
 }
 
+// The Go adapter ignores a failed .info request, so only the transport knows
+// that this went over the limit.
+func TestLiveRequestLimitIgnored(t *testing.T) {
+	transport := &liveTransport{base: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		body := `{"Version": "v1.0.0"}`
+		if strings.HasSuffix(req.URL.Path, "/list") {
+			body = strings.Repeat("v1.0.0\n", liveMaxRequests)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Request: req, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})}
+	check := liveCheck{ecosystem: "golang", url: "https://proxy.example.com", name: "example.com/widget", release: "v1.0.0"}
+	if err := check.run(t.Context(), transport, registries.WithMaxRetries(0)); classifyLive(err) != liveTooMany {
+		t.Errorf("err = %v, want %s", err, liveTooMany)
+	}
+}
+
 func TestLiveOverride(t *testing.T) {
 	check := liveCheck{ecosystem: "vscode-extension", name: "a", dependency: "b"}
 	if check.env() != "REGISTRIES_LIVE_VSCODE_EXTENSION" {
@@ -433,5 +590,16 @@ func TestLiveOverride(t *testing.T) {
 	}
 	if _, err := check.override("https://example.com acme/x"); err == nil {
 		t.Error("an override without a release was accepted")
+	}
+
+	conda := liveCheck{ecosystem: "conda", name: "conda-forge/six", identity: "six"}
+	for value, identity := range map[string]string{
+		"https://example.com conda-forge/six 1.16.0":         "six",
+		"https://example.com bioconda/samtools 1.0":          "",
+		"https://example.com bioconda/samtools 1.0 samtools": "samtools",
+	} {
+		if got, err := conda.override(value); err != nil || got.identity != identity {
+			t.Errorf("override(%s) = %+v, %v, want the identity %q", value, got, err, identity)
+		}
 	}
 }

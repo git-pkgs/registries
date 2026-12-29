@@ -214,7 +214,9 @@ redirects. Failures are labelled:
 
 To check another registry, such as a mirror, or one for an ecosystem with no
 public registry, set `REGISTRIES_LIVE_<ECOSYSTEM>` to its URL, a package and a
-release. Hyphens in the ecosystem become underscores:
+release. Hyphens in the ecosystem become underscores. If the adapter reports the
+package under another name, as `samtools` for conda's `bioconda/samtools`, add
+that name at the end:
 
 ```sh
 REGISTRIES_LIVE=1 REGISTRIES_LIVE_APM="https://registry.example.com/api/apm acme/web-skills 1.0.0" \
