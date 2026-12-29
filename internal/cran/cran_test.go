@@ -64,6 +64,9 @@ func TestFetchPackage(t *testing.T) {
 	if pkg.Homepage != "https://ggplot2.tidyverse.org" {
 		t.Errorf("unexpected homepage: %q", pkg.Homepage)
 	}
+	if pkg.LatestVersion != "3.4.4" {
+		t.Errorf("unexpected latest version: %q", pkg.LatestVersion)
+	}
 }
 
 func TestExtractRepositoryUsesOnlyKnownForges(t *testing.T) {
@@ -135,6 +138,46 @@ Published: 2023-11-17
 	}
 	if versions[0].PublishedAt.IsZero() {
 		t.Error("expected non-zero published time for current version")
+	}
+}
+
+func TestFetchVersionsArchiveErrors(t *testing.T) {
+	for _, tt := range []struct {
+		status  int
+		wantErr bool
+	}{
+		{http.StatusNotFound, false}, // no older releases
+		{http.StatusForbidden, true},
+		{http.StatusTooManyRequests, true},
+		{http.StatusServiceUnavailable, true},
+	} {
+		t.Run(http.StatusText(tt.status), func(t *testing.T) {
+			mux := http.NewServeMux()
+			mux.HandleFunc("/web/packages/ggplot2/DESCRIPTION", func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte(sampleDescription))
+			})
+			mux.HandleFunc("/src/contrib/Archive/ggplot2/", func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(tt.status)
+			})
+			server := httptest.NewServer(mux)
+			defer server.Close()
+
+			reg := New(server.URL, core.NewClient(core.WithMaxRetries(0)))
+			versions, err := reg.FetchVersions(context.Background(), "ggplot2")
+			if tt.wantErr {
+				if err == nil {
+					t.Errorf("versions = %v, want an error", versions)
+				}
+			} else if err != nil || len(versions) != 1 || versions[0].Number != "3.4.4" {
+				t.Errorf("versions = %v, %v, want only 3.4.4", versions, err)
+			}
+
+			// The latest version comes from DESCRIPTION, so it is known either way.
+			latest, err := core.FetchLatestVersion(context.Background(), reg, "ggplot2")
+			if err != nil || latest == nil || latest.Number != "3.4.4" {
+				t.Errorf("latest version = %v, %v, want 3.4.4", latest, err)
+			}
+		})
 	}
 }
 

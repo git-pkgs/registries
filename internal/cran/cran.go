@@ -86,11 +86,12 @@ func (r *Registry) FetchPackage(ctx context.Context, name string) (*core.Package
 	repository := extractRepository(desc.URL)
 
 	return &core.Package{
-		Name:        desc.Package,
-		Description: desc.Title,
-		Homepage:    getFirstURL(desc.URL),
-		Repository:  repository,
-		Licenses:    desc.License,
+		Name:          desc.Package,
+		Description:   desc.Title,
+		Homepage:      getFirstURL(desc.URL),
+		Repository:    repository,
+		Licenses:      desc.License,
+		LatestVersion: desc.Version,
 		Metadata: map[string]any{
 			"author":            desc.Author,
 			"maintainer":        desc.Maintainer,
@@ -221,18 +222,22 @@ func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Versi
 		Licenses:    desc.License,
 	})
 
-	// Try to get archived versions
+	// A package without older releases has no archive directory.
 	archiveURL := fmt.Sprintf("%s/src/contrib/Archive/%s/", r.baseURL, name)
 	archiveBody, err := r.client.GetBody(ctx, archiveURL)
-	if err == nil {
-		// Parse the HTML directory listing to extract version numbers
-		archivedVersions := parseArchiveVersions(string(archiveBody), name)
-		for _, v := range archivedVersions {
-			if v != desc.Version {
-				versions = append(versions, core.Version{
-					Number: v,
-				})
-			}
+	if err != nil {
+		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
+			return versions, nil
+		}
+		return nil, err
+	}
+
+	// Parse the HTML directory listing to extract version numbers
+	for _, v := range parseArchiveVersions(string(archiveBody), name) {
+		if v != desc.Version {
+			versions = append(versions, core.Version{
+				Number: v,
+			})
 		}
 	}
 
