@@ -184,6 +184,45 @@ func TestDefaultURL(t *testing.T) {
 }
 ```
 
+### 9. Add a Live Check
+
+Add a package to `liveChecks` in `live_test.go`, in alphabetical order. A test
+fails if an ecosystem has none. Pick a package with few versions, a release that
+will stay listed and, if the adapter reports dependencies, one that the release
+declares. An ecosystem without a default registry needs a public `url`.
+
+## Live Checks
+
+Normal tests are offline. `TestLive` looks up one package per public registry
+with the production client to catch responses the fixtures no longer match:
+
+```sh
+REGISTRIES_LIVE=1 go test -count=1 -v -run 'TestLive$' .
+REGISTRIES_LIVE=1 go test -count=1 -v -run 'TestLive$/^npm$' .
+```
+
+It checks the package's name, a known release and for most ecosystems a known
+dependency. Each registry gets at most 40 requests, including retries and
+redirects. Failures are labelled:
+
+- `unexpected response`: the adapter could not read the response, or the name,
+  release or dependency was missing. The adapter or the check needs a fix.
+- `authentication failure`: the registry refused an anonymous request.
+- `too many requests`: the lookup went over the limit.
+- `rate limited` and `outage`: these skip the registry instead of failing it.
+  The run still fails if no registry could be checked.
+
+To check another registry, such as a mirror, or one for an ecosystem with no
+public registry, set `REGISTRIES_LIVE_<ECOSYSTEM>` to its URL, a package and a
+release. Hyphens in the ecosystem become underscores. If the adapter reports the
+package under another name, as `samtools` for conda's `bioconda/samtools`, add
+that name at the end:
+
+```sh
+REGISTRIES_LIVE=1 REGISTRIES_LIVE_APM="https://registry.example.com/api/apm acme/web-skills 1.0.0" \
+  go test -count=1 -v -run 'TestLive$/^apm$' .
+```
+
 ## Guidelines
 
 ### Naming
