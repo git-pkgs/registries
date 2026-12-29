@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -195,8 +196,45 @@ func getFirstURL(urlField string) string {
 }
 
 func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Version, error) {
-	// CRAN only keeps the current version, but we can get archived versions
-	// First get current version from DESCRIPTION
+	current, err := r.fetchCurrentVersion(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	archived, err := r.fetchArchivedVersions(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+
+	versions := []core.Version{*current}
+	for _, v := range archived {
+		if v != current.Number {
+			versions = append(versions, core.Version{Number: v})
+		}
+	}
+	return versions, nil
+}
+
+// FetchVersion returns one version. The current one does not need the archive.
+func (r *Registry) FetchVersion(ctx context.Context, name, version string) (*core.Version, error) {
+	current, err := r.fetchCurrentVersion(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	if current.Number == version {
+		return current, nil
+	}
+	archived, err := r.fetchArchivedVersions(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.Contains(archived, version) {
+		return nil, &core.NotFoundError{Ecosystem: ecosystem, Name: name, Version: version}
+	}
+	return &core.Version{Number: version}, nil
+}
+
+// fetchCurrentVersion reads the one version CRAN keeps outside the archive.
+func (r *Registry) fetchCurrentVersion(ctx context.Context, name string) (*core.Version, error) {
 	descURL := fmt.Sprintf("%s/web/packages/%s/DESCRIPTION", r.baseURL, name)
 	body, err := r.client.GetBody(ctx, descURL)
 	if err != nil {
@@ -208,40 +246,30 @@ func (r *Registry) FetchVersions(ctx context.Context, name string) ([]core.Versi
 
 	desc := parseDescription(string(body))
 
-	var versions []core.Version
-
-	// Add current version
 	var publishedAt time.Time
 	if desc.Published != "" {
 		publishedAt, _ = time.Parse("2006-01-02", desc.Published)
 	}
 
-	versions = append(versions, core.Version{
+	return &core.Version{
 		Number:      desc.Version,
 		PublishedAt: publishedAt,
 		Licenses:    desc.License,
-	})
+	}, nil
+}
 
-	// A package without older releases has no archive directory.
+// fetchArchivedVersions lists the older versions. A package without any has no
+// archive directory.
+func (r *Registry) fetchArchivedVersions(ctx context.Context, name string) ([]string, error) {
 	archiveURL := fmt.Sprintf("%s/src/contrib/Archive/%s/", r.baseURL, name)
-	archiveBody, err := r.client.GetBody(ctx, archiveURL)
+	body, err := r.client.GetBody(ctx, archiveURL)
 	if err != nil {
 		if httpErr, ok := err.(*core.HTTPError); ok && httpErr.IsNotFound() {
-			return versions, nil
+			return nil, nil
 		}
 		return nil, err
 	}
-
-	// Parse the HTML directory listing to extract version numbers
-	for _, v := range parseArchiveVersions(string(archiveBody), name) {
-		if v != desc.Version {
-			versions = append(versions, core.Version{
-				Number: v,
-			})
-		}
-	}
-
-	return versions, nil
+	return parseArchiveVersions(string(body), name), nil
 }
 
 func parseArchiveVersions(html, pkgName string) []string {
