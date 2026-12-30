@@ -2,16 +2,17 @@ package registries_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,6 +27,14 @@ const (
 	// "URL package release", then the name the adapter reports for the
 	// package if that differs.
 	liveEnv = "REGISTRIES_LIVE"
+
+	// liveReportEnv names a file for the results, which the weekly workflow
+	// reads.
+	liveReportEnv = "REGISTRIES_LIVE_REPORT"
+
+	// liveTokenEnv is a token for the GitHub API. It raises the limit of 60
+	// requests an hour that an IP address shares.
+	liveTokenEnv = "GITHUB_TOKEN"
 
 	// liveMaxRequests bounds the requests for one registry, including retries
 	// and redirects.
@@ -94,7 +103,65 @@ const (
 	liveAuth        liveOutcome = "authentication failure"
 	liveTooMany     liveOutcome = "too many requests"
 	liveUnexpected  liveOutcome = "unexpected response"
+
+	livePassed     liveOutcome = "passed"
+	liveNoRegistry liveOutcome = "no public registry"
+	liveInvalid    liveOutcome = "invalid override"
 )
+
+// skips reports whether an outcome says nothing about the adapter.
+func (o liveOutcome) skips() bool {
+	return o == liveRateLimited || o == liveOutage || o == liveNoRegistry
+}
+
+// liveResult is an entry in the report.
+type liveResult struct {
+	Ecosystem string      `json:"ecosystem"`
+	Status    string      `json:"status"` // passed, failed or skipped
+	Outcome   liveOutcome `json:"outcome"`
+	Detail    string      `json:"detail,omitempty"`
+}
+
+// liveReport collects the results of checks that run in parallel.
+type liveReport struct {
+	mu      sync.Mutex
+	results []liveResult
+}
+
+func (r *liveReport) add(ecosystem string, outcome liveOutcome, err error) {
+	result := liveResult{Ecosystem: ecosystem, Status: "failed", Outcome: outcome}
+	switch {
+	case outcome == livePassed:
+		result.Status = "passed"
+	case outcome.skips():
+		result.Status = "skipped"
+	}
+	if err != nil {
+		result.Detail = err.Error()
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.results = append(r.results, result)
+}
+
+// checked reports whether any registry passed or failed.
+func (r *liveReport) checked() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.ContainsFunc(r.results, func(result liveResult) bool { return !result.Outcome.skips() })
+}
+
+// write saves the results to path in order of ecosystem.
+func (r *liveReport) write(path string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	slices.SortFunc(r.results, func(a, b liveResult) int { return strings.Compare(a.Ecosystem, b.Ecosystem) })
+	data, err := json.MarshalIndent(r.results, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(data, '\n'), 0o600)
+}
 
 // TestLive looks up one package per registry through the production client.
 // It needs REGISTRIES_LIVE=1. Rate limits and outages skip a registry, since
@@ -103,10 +170,15 @@ func TestLive(t *testing.T) {
 	if os.Getenv(liveEnv) != "1" {
 		t.Skipf("set %s=1 to query the real registries", liveEnv)
 	}
-	var passed, failed atomic.Int64
+	var report liveReport
 	t.Cleanup(func() {
-		if passed.Load() == 0 && failed.Load() == 0 {
+		if !report.checked() {
 			t.Error("no registry could be checked")
+		}
+		if path := os.Getenv(liveReportEnv); path != "" {
+			if err := report.write(path); err != nil {
+				t.Errorf("writing the report: %v", err)
+			}
 		}
 	})
 	for _, check := range liveChecks {
@@ -114,27 +186,32 @@ func TestLive(t *testing.T) {
 			t.Parallel()
 			check, err := check.override(os.Getenv(check.env()))
 			if err != nil {
-				failed.Add(1)
+				report.add(check.ecosystem, liveInvalid, err)
 				t.Fatal(err)
 			}
 			if check.name == "" {
+				report.add(check.ecosystem, liveNoRegistry, nil)
 				t.Skipf("no public registry: set %s to \"URL package release\"", check.env())
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), liveTimeout)
 			defer cancel()
 
 			transport := &liveTransport{base: http.DefaultTransport}
+			if check.ecosystem == "githubactions" {
+				transport.token = os.Getenv(liveTokenEnv)
+			}
 			err = check.run(ctx, transport)
 			t.Logf("responses: %s", transport)
-			switch outcome := classifyLive(err); {
-			case err == nil:
-				passed.Add(1)
-			case outcome == liveRateLimited || outcome == liveOutage:
-				t.Skipf("%s: %v", outcome, err)
-			default:
-				failed.Add(1)
-				t.Errorf("%s: %v", outcome, err)
+			if err == nil {
+				report.add(check.ecosystem, livePassed, nil)
+				return
 			}
+			outcome := classifyLive(err)
+			report.add(check.ecosystem, outcome, err)
+			if outcome.skips() {
+				t.Skipf("%s: %v", outcome, err)
+			}
+			t.Errorf("%s: %v", outcome, err)
 		})
 	}
 }
@@ -222,7 +299,8 @@ func (e liveTransportError) Unwrap() error { return e.error }
 
 // liveTransport enforces liveMaxRequests and records the responses.
 type liveTransport struct {
-	base http.RoundTripper
+	base  http.RoundTripper
+	token string // for api.github.com, "" for none
 
 	mu        sync.Mutex
 	requests  int
@@ -250,6 +328,10 @@ func (l *liveTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	url := first.URL.String()
 
+	if l.token != "" && req.URL.Scheme == "https" && req.URL.Host == "api.github.com" {
+		req = req.Clone(req.Context())
+		req.Header.Set("Authorization", "Bearer "+l.token)
+	}
 	resp, err := l.base.RoundTrip(req)
 	result, failure := "no response", error(nil)
 	if err == nil {
@@ -561,6 +643,77 @@ func TestLiveRequestLimitIgnored(t *testing.T) {
 	check := liveCheck{ecosystem: "golang", url: "https://proxy.example.com", name: "example.com/widget", release: "v1.0.0"}
 	if err := check.run(t.Context(), transport, registries.WithMaxRetries(0)); classifyLive(err) != liveTooMany {
 		t.Errorf("err = %v, want %s", err, liveTooMany)
+	}
+}
+
+// The token must not reach another host, not even through a redirect.
+func TestLiveToken(t *testing.T) {
+	for _, tt := range []struct {
+		url  string
+		want []string // the Authorization header of each request
+	}{
+		{"https://api.github.com/repos/actions/checkout", []string{"Bearer secret"}},
+		{"https://api.github.com/redirect", []string{"Bearer secret", ""}},
+		{"http://api.github.com/repos/actions/checkout", []string{""}},
+		{"https://api.github.com.example.com/repos/actions/checkout", []string{""}},
+		{"https://ghes.example.com/api/v3/repos/actions/checkout", []string{""}},
+	} {
+		var got []string
+		transport := &liveTransport{token: "secret", base: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			got = append(got, req.Header.Get("Authorization"))
+			resp := &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: http.NoBody, Request: req}
+			if req.URL.Path == "/redirect" {
+				resp.StatusCode = http.StatusFound
+				resp.Header.Set("Location", "https://example.com/")
+			}
+			return resp, nil
+		})}
+		client := registries.NewClient(registries.WithTransport(transport), registries.WithMaxRetries(0))
+		if _, err := client.GetBody(t.Context(), tt.url); err != nil {
+			t.Errorf("%s: %v", tt.url, err)
+		}
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("%s: Authorization = %q, want %q", tt.url, got, tt.want)
+		}
+		if strings.Contains(transport.String(), "secret") {
+			t.Errorf("%s: the token is in the log", tt.url)
+		}
+	}
+}
+
+func TestLiveReport(t *testing.T) {
+	var report liveReport
+	report.add("npm", liveOutage, errors.New("HTTP 503"))
+	report.add("apm", liveNoRegistry, nil)
+	if report.checked() {
+		t.Error("a run with only skips counts as checked")
+	}
+	report.add("hackage", liveUnexpected, errors.New("no name"))
+	report.add("cargo", livePassed, nil)
+	if !report.checked() {
+		t.Error("a run with a pass and a failure does not count as checked")
+	}
+
+	path := filepath.Join(t.TempDir(), "report.json")
+	if err := report.write(path); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []liveResult
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	want := []liveResult{
+		{"apm", "skipped", liveNoRegistry, ""},
+		{"cargo", "passed", livePassed, ""},
+		{"hackage", "failed", liveUnexpected, "no name"},
+		{"npm", "skipped", liveOutage, "HTTP 503"},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("report = %+v, want %+v", got, want)
 	}
 }
 

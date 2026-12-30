@@ -1,0 +1,94 @@
+name: Live checks
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+# Two runs at once could each open an issue.
+concurrency:
+  group: live-checks
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      failures: ${{ steps.summary.outputs.failures }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Check the registries
+        env:
+          REGISTRIES_LIVE: '1'
+          REGISTRIES_LIVE_REPORT: ${{ runner.temp }}/live.json
+          GITHUB_TOKEN: ${{ github.token }}
+        run: go test -count=1 -v -run 'TestLive$' .
+
+      - name: Summarize
+        id: summary
+        if: ${{ !cancelled() }}
+        env:
+          REPORT: ${{ runner.temp }}/live.json
+        run: |
+          if [ ! -f "$REPORT" ]; then
+            echo 'The checks did not finish, so there is no report. See the log.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # Details quote what a registry sent, so they are escaped.
+          jq -r '
+            def section($status; $title):
+              map(select(.status == $status))
+              | "## \($title): \(length)\n",
+                (.[] | "- `\(.ecosystem)`: \(.outcome)" +
+                  if .detail then "<br><code>\(.detail | gsub("\\s+"; " ") | .[:500] | @html)</code>" else "" end),
+                "";
+            section("failed"; "Failed"),
+            section("skipped"; "Skipped"),
+            "Passed: \(map(select(.status == "passed")) | length)"
+          ' "$REPORT" >> "$GITHUB_STEP_SUMMARY"
+          jq -r '
+            map(select(.status == "failed") | {ecosystem, outcome})
+            | if length > 0 then "failures=\(tojson)" else empty end
+          ' "$REPORT" >> "$GITHUB_OUTPUT"
+
+  report:
+    needs: check
+    if: ${{ !cancelled() && needs.check.outputs.failures != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write # to open the issue or comment on it
+    steps:
+      - name: Open an issue or comment on the open one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FAILURES: ${{ needs.check.outputs.failures }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TITLE: Live registry checks are failing
+        run: |
+          body=$(jq -nr '
+            "These live checks failed:\n",
+            (env.FAILURES | fromjson[] | "- `\(.ecosystem)`: \(.outcome)"),
+            "\nSee the [run](\(env.RUN_URL)) for the errors and [CONTRIBUTING.md](https://github.com/\(env.GH_REPO)/blob/main/CONTRIBUTING.md#live-checks) for what the labels mean."
+          ')
+          issue=$(gh issue list --app github-actions --state open --limit 100 --json number,title \
+            --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --body "$body"
+          else
+            gh issue create --title "$TITLE" --body "$body"
+          fi

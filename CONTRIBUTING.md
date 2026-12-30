@@ -223,6 +223,13 @@ REGISTRIES_LIVE=1 REGISTRIES_LIVE_APM="https://registry.example.com/api/apm acme
   go test -count=1 -v -run 'TestLive$/^apm$' .
 ```
 
+`GITHUB_TOKEN`, if set, is used for the `githubactions` check, as the GitHub API
+allows few requests without one. It is sent to `api.github.com` only.
+
+The `Live checks` workflow runs weekly and on demand. It opens an issue for
+failed checks, or comments on the one from an earlier run if that is still open.
+The job summary lists the registries that failed or were skipped and why.
+
 ## Guidelines
 
 ### Naming
