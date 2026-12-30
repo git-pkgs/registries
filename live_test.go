@@ -461,19 +461,17 @@ func TestLiveMismatches(t *testing.T) {
 	}
 }
 
-// TestLiveIgnoredFailure covers a failure the adapter ignores: CRAN lists only
-// the current version if its archive can't be read.
+// TestLiveIgnoredFailure covers an adapter that ignores a failed request, so
+// the check only sees that something is missing.
 func TestLiveIgnoredFailure(t *testing.T) {
-	const listing = `<a href="widget_1.0.0.tar.gz">widget_1.0.0.tar.gz</a>`
-	check := liveCheck{ecosystem: "cran", url: "https://cran.example.com", name: "widget", release: "1.0.0"}
 	for _, tt := range []struct {
 		name   string
-		status []int // of each archive request, the last one repeats
+		status []int // of each attempt
 		header http.Header
-		body   io.Reader // "" if nil
+		body   io.Reader // empty if nil
 		want   liveOutcome
 	}{
-		{name: "read", status: []int{http.StatusOK}, body: strings.NewReader(listing)},
+		{name: "read", status: []int{http.StatusOK}, want: liveUnexpected},
 		{name: "rate limit", status: []int{http.StatusTooManyRequests}, want: liveRateLimited},
 		{name: "used up limit", status: []int{http.StatusForbidden}, header: http.Header{"X-Ratelimit-Remaining": {"0"}}, want: liveRateLimited},
 		{name: "unavailable", status: []int{http.StatusServiceUnavailable}, want: liveOutage},
@@ -483,31 +481,21 @@ func TestLiveIgnoredFailure(t *testing.T) {
 		{name: "recovered", status: []int{http.StatusServiceUnavailable, http.StatusOK}, want: liveUnexpected},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			archive := 0
+			attempts := 0
 			transport := &liveTransport{base: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-				resp := &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Request: req}
-				if !strings.Contains(req.URL.Path, "/Archive/") {
-					resp.Body = io.NopCloser(strings.NewReader("Package: widget\nVersion: 2.0.0\n"))
-					return resp, nil
-				}
-				resp.StatusCode = tt.status[min(archive, len(tt.status)-1)]
-				archive++
-				resp.Body = http.NoBody
-				if tt.header != nil {
-					resp.Header = tt.header
-				}
+				resp := &http.Response{StatusCode: tt.status[attempts], Header: tt.header, Body: http.NoBody, Request: req}
+				attempts++
 				if tt.body != nil {
 					resp.Body = io.NopCloser(tt.body)
 				}
 				return resp, nil
 			})}
-			err := check.run(t.Context(), transport, registries.WithMaxRetries(len(tt.status)-1))
-			if tt.want == "" {
-				if err != nil {
-					t.Error(err)
-				}
-			} else if err == nil || classifyLive(err) != tt.want {
-				t.Errorf("err = %v, want %s", err, tt.want)
+			client := registries.NewClient(registries.WithTransport(transport), registries.WithMaxRetries(len(tt.status)-1))
+			_, _ = client.GetBody(t.Context(), "https://example.com/versions")
+
+			err := transport.explain(mismatchf("has no 1.0.0"))
+			if got := classifyLive(err); got != tt.want || attempts != len(tt.status) {
+				t.Errorf("%s after %d attempts, want %s: %v", got, attempts, tt.want, err)
 			}
 		})
 	}
