@@ -290,23 +290,13 @@ func TestParseDescription(t *testing.T) {
 }
 
 func TestParseDescriptionPublishedAt(t *testing.T) {
-	const (
-		publication = "Date/Publication: 2023-11-17 13:50:12 UTC"
-		legacy      = "Published: 2023-11-16"
-		invalid     = "Date/Publication: invalid"
-	)
 	publishedAt := time.Date(2023, 11, 17, 13, 50, 12, 0, time.UTC)
-	legacyDate := time.Date(2023, 11, 16, 0, 0, 0, 0, time.UTC)
 	for _, tt := range []struct {
 		fields string
 		want   time.Time
 	}{
-		{legacy, legacyDate},
-		{legacy + "\n" + publication, publishedAt},
-		{publication + "\n" + legacy, publishedAt},
-		{invalid + "\n" + legacy, legacyDate},
-		{legacy + "\n" + invalid, legacyDate},
-		{invalid, time.Time{}},
+		{"Date/Publication: 2023-11-17 13:50:12 UTC", publishedAt},
+		{"Date/Publication: invalid", time.Time{}},
 		{"Date/Publication: 2023-11-17 13:50:12 XYZ", time.Time{}},
 		{"Date: 2023-11-15", time.Time{}},
 	} {

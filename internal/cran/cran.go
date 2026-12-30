@@ -145,11 +145,6 @@ func parseDescription(content string) descriptionInfo {
 			if publishedAt, err := time.Parse("2006-01-02 15:04:05 UTC", value); err == nil {
 				info.PublishedAt = publishedAt
 			}
-		case "Published":
-			// Keep the legacy date as a fallback regardless of field order.
-			if info.PublishedAt.IsZero() {
-				info.PublishedAt, _ = time.Parse(time.DateOnly, value)
-			}
 		case "NeedsCompilation":
 			info.NeedsCompilation = value
 		}
