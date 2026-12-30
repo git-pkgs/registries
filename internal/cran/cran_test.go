@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/git-pkgs/registries/internal/core"
 )
@@ -29,7 +30,7 @@ Suggests: covr, dplyr, ggplot2movies, hexbin, Hmisc, knitr, lattice,
     1.2.0.9001), testthat (>= 3.1.2), vdiffr (>= 1.0.0), xml2
 Author: Hadley Wickham [aut, cre], Winston Chang [aut]
 Maintainer: Hadley Wickham <hadley@posit.co>
-Published: 2023-10-12
+Date/Publication: 2023-10-12 13:50:12 UTC
 NeedsCompilation: no
 `
 
@@ -106,7 +107,8 @@ func TestFetchVersions(t *testing.T) {
 Version: 1.1.4
 Title: A Grammar of Data Manipulation
 License: MIT + file LICENSE
-Published: 2023-11-17
+Date: 2023-11-15
+Date/Publication: 2023-11-17 13:50:12 UTC
 `
 		_, _ = w.Write([]byte(desc))
 	})
@@ -137,8 +139,14 @@ Published: 2023-11-17
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Errorf("versions = %v, want %v with each archived version listed once", got, want)
 	}
-	if versions[0].PublishedAt.IsZero() {
-		t.Error("expected non-zero published time for current version")
+	wantTime := time.Date(2023, 11, 17, 13, 50, 12, 0, time.UTC)
+	if got := versions[0].PublishedAt; !got.Equal(wantTime) {
+		t.Errorf("current version PublishedAt = %v, want %v", got, wantTime)
+	}
+	for _, v := range versions[1:] {
+		if !v.PublishedAt.IsZero() {
+			t.Errorf("archived version %s has unexpected PublishedAt %v", v.Number, v.PublishedAt)
+		}
 	}
 
 	for _, number := range want {
@@ -278,6 +286,23 @@ func TestParseDescription(t *testing.T) {
 	}
 	if desc.NeedsCompilation != "no" {
 		t.Errorf("expected NeedsCompilation 'no', got %q", desc.NeedsCompilation)
+	}
+}
+
+func TestParseDescriptionPublishedAt(t *testing.T) {
+	publishedAt := time.Date(2023, 11, 17, 13, 50, 12, 0, time.UTC)
+	for _, tt := range []struct {
+		fields string
+		want   time.Time
+	}{
+		{"Date/Publication: 2023-11-17 13:50:12 UTC", publishedAt},
+		{"Date/Publication: invalid", time.Time{}},
+		{"Date/Publication: 2023-11-17 13:50:12 XYZ", time.Time{}},
+		{"Date: 2023-11-15", time.Time{}},
+	} {
+		if got := parseDescription(tt.fields).PublishedAt; !got.Equal(tt.want) {
+			t.Errorf("PublishedAt for %q = %v, want %v", tt.fields, got, tt.want)
+		}
 	}
 }
 
