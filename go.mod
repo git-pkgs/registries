@@ -8,10 +8,10 @@ require (
 	github.com/facebookgo/clock v0.0.0-20150410010913-600d898af40a
 	github.com/git-pkgs/archives v0.14.0
 	github.com/git-pkgs/artifacts v0.2.1
-	github.com/git-pkgs/pom v0.1.10
+	github.com/git-pkgs/pom v0.1.11
 	github.com/git-pkgs/purl v0.3.1
 	github.com/git-pkgs/spdx v0.3.8
-	github.com/git-pkgs/vers v0.7.2
+	github.com/git-pkgs/vers v0.8.0
 	github.com/klauspost/compress v1.21.0
 	github.com/opencontainers/go-digest v1.0.0
 	github.com/rs/dnscache v0.0.0-20230804202142-fc85eb664529
